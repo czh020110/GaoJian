@@ -1,0 +1,39 @@
+import {workspaceFromRequest} from '../../../lib/workspaces';
+import {listVersions,listVersionSummaries,readVersion,listActivity,getSeed,renameVersion,AppError} from '../../../lib/repository';
+import {json,errorResponse,checkOrigin} from '../../../lib/http';
+import {sessionFromRequest} from '../../../server/auth.mjs';
+import {savedComparison,type VersionChoice} from '../../../lib/version-comparison';
+export async function GET(req:Request) {
+  try {
+    const url = new URL(req.url);
+    const workspaceId = workspaceFromRequest(req);
+    if (url.searchParams.has('activity')) return json(await listActivity(workspaceId));
+    if (url.searchParams.has('id')) {
+      const id = url.searchParams.get('id')!;
+      const state = await readVersion(id,workspaceId);
+      if (url.searchParams.get('comparison') === '1') {
+        const version = (await listVersions(workspaceId)).find((item:VersionChoice) => item.id === id) as VersionChoice;
+        return json(savedComparison(version,getSeed(state),state));
+      }
+      const _manuscript = getSeed(state);
+      if (url.searchParams.get('review') === '1') {
+        const {sourceManuscript: _sm, recentOps: _ro, ...compact} = state;
+        return json({...compact,_manuscript});
+      }
+      return json({...state,_manuscript});
+    }
+    if (url.searchParams.get('summary') === '1') return json(await listVersionSummaries(workspaceId));
+    return json(await listVersions(workspaceId));
+  } catch(error) { return errorResponse(error); }
+}
+export async function PATCH(req:Request) {
+  try {
+    checkOrigin(req);
+    const session = sessionFromRequest(req);
+    if (!session) throw new AppError(401,'请先登录');
+    const url = new URL(req.url), id = url.searchParams.get('id') || '';
+    if (!id) throw new AppError(400,'请选择要重命名的版本');
+    const body = await req.json();
+    return json(await renameVersion(id, body?.label, workspaceFromRequest(req), session.userId));
+  } catch(error) { return errorResponse(error); }
+}

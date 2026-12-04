@@ -1,0 +1,40 @@
+{
+  "name": "gaojian",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "node server/index.mjs",
+    "build": "next build --webpack",
+    "start": "NODE_ENV=production node server/index.mjs",
+    "typecheck": "tsc --noEmit",
+    "backup": "node server/backup.mjs"
+  },
+  "dependencies": {
+    "@aora-bot/react": "0.2.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "diff": "^8.0.2",
+    "fflate": "^0.8.2",
+    "katex": "^0.16.22",
+    "lucide-react": "^1.31.0",
+    "next": "16.3.4",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "undici": "8.12.4"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.7",
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "linkedom": "^0.18.15",
+    "typescript": "5.9.3"
+  }
+}

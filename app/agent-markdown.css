@@ -1,0 +1,49 @@
+.agent-markdown { min-width: 0; white-space: normal; line-height: 1.8; overflow-wrap: anywhere; }
+.agent-markdown > :first-child { margin-top: 0; }
+.agent-markdown > :last-child { margin-bottom: 0; }
+.agent-markdown p { margin: 10px 0; }
+.agent-markdown :is(h1,h2,h3,h4,h5,h6) { font-family: inherit; font-weight: 600; line-height: 1.5; margin: 20px 0 9px; color: var(--ink); }
+.agent-markdown h1 { font-size: 20px; }
+.agent-markdown h2 { font-size: 17px; }
+.agent-markdown h3 { font-size: 15px; }
+.agent-markdown :is(h4,h5,h6) { font-size: 13px; }
+.agent-markdown strong { font-weight: 600; }
+.agent-markdown em { font-style: italic; }
+.agent-markdown del { text-decoration: line-through; color: var(--muted); }
+.agent-markdown :is(ul,ol) { margin: 10px 0; padding-left: 22px; }
+.agent-markdown ul { list-style: disc; }
+.agent-markdown ol { list-style: decimal; }
+.agent-markdown li { padding-left: 2px; margin: 4px 0; }
+.agent-markdown li :is(ul,ol) { margin: 4px 0; }
+.agent-markdown li > p { margin: 5px 0; }
+.agent-markdown .contains-task-list { list-style: none; padding-left: 2px; }
+.agent-markdown .task-list-item input { margin: 0 7px 0 0; accent-color: var(--ink); vertical-align: middle; }
+.agent-markdown blockquote { margin: 12px 0; padding: 1px 0 1px 13px; border-left: 2px solid var(--line); color: var(--subtle); }
+.agent-markdown blockquote > :first-child { margin-top: 0; }
+.agent-markdown blockquote > :last-child { margin-bottom: 0; }
+.agent-markdown a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.agent-markdown a:hover { text-decoration-color: currentColor; }
+.agent-markdown hr { height: 0; border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+.agent-markdown img { display: block; max-width: 100%; height: auto; margin: 12px 0; border-radius: 7px; }
+.agent-markdown code { font: .88em/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.agent-markdown :not(pre) > code { padding: 2px 5px; border-radius: 4px; background: var(--panel); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.agent-message.user .agent-markdown :not(pre) > code { background: var(--paper); }
+.agent-code-block { min-width: 0; margin: 13px 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--bg); }
+.agent-code-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 9px 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--subtle); font-size: 10px; }
+.agent-code-header > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-code-header .source-copy { flex-shrink: 0; gap: 5px; padding: 4px 6px; border-color: transparent; background: transparent; font-size: 10px; color: var(--subtle); }
+.agent-code-header .source-copy:hover { border-color: var(--line); background: var(--paper); color: var(--ink); }
+.agent-code-header .source-copy svg { width: 12px; height: 12px; }
+.agent-code-block pre { margin: 0; padding: 12px 14px; overflow-x: auto; white-space: pre; overflow-wrap: normal; tab-size: 2; }
+.agent-code-block pre code { display: block; padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 11.5px; }
+.agent-markdown-table { max-width: 100%; overflow-x: auto; margin: 13px 0; border: 1px solid var(--line); border-radius: 7px; }
+.agent-markdown-table table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.7; }
+.agent-markdown-table :is(th,td) { min-width: 80px; padding: 8px 11px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.agent-markdown-table th { font-weight: 600; background: var(--panel); }
+.agent-markdown-table tr:last-child td { border-bottom: 0; }
+.agent-markdown-table :is(th,td):last-child { border-right: 0; }
+.agent-markdown .katex { font-size: 1.06em; }
+.agent-markdown .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; margin: 14px 0; padding: 3px 0; }
+.agent-markdown .katex-error { font-size: 12px; color: var(--subtle); white-space: pre-wrap; }
+.agent-markdown .footnotes { margin-top: 18px; border-top: 1px solid var(--line); font-size: 11px; color: var(--subtle); }
+.agent-markdown .footnotes h2 { font-size: 12px; margin-top: 12px; }

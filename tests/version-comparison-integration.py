@@ -1,0 +1,168 @@
+"""Saved-text comparison API, isolated Shanghai gaojian-compare-qa only."""
+import hashlib
+import http.cookiejar
+import io
+import json
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import zipfile
+
+BASE = 'http://127.0.0.1:17834'
+client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+workspace = 'main'
+checks = []
+
+
+def request(path, data=None, raw=None, content_type='application/json'):
+    path += ('&' if '?' in path else '?') + urllib.parse.urlencode({'workspace': workspace})
+    body = raw if raw is not None else None if data is None else json.dumps(data).encode()
+    req = urllib.request.Request(BASE + path, data=body, headers={'Content-Type': content_type})
+    try:
+        with client.open(req, timeout=30) as response:
+            body = response.read()
+            return response.status, json.loads(body) if response.headers.get('Content-Type', '').startswith('application/json') else body
+    except urllib.error.HTTPError as error:
+        body = error.read()
+        return error.code, json.loads(body) if error.headers.get('Content-Type', '').startswith('application/json') else body
+
+
+def read():
+    code, value = request('/api/state?init=1')
+    assert code == 200, value
+    return value
+
+
+def action(kind, **args):
+    code, value = request('/api/action', {'id': str(uuid.uuid4()), 'kind': kind, **args})
+    assert code == 200, (code, value)
+    return value
+
+
+def comparison(vid):
+    code, value = request('/api/versions?comparison=1&id=' + urllib.parse.quote(vid))
+    assert code == 200, (code, value)
+    return value
+
+
+def digest():
+    source = '''import {getDatabase} from './server/database.mjs';import {createHash} from 'node:crypto';
+const db=getDatabase();const tables=['documents','checkpoints','activity'];
+const rows=tables.map(table=>db.prepare('SELECT * FROM '+table+' WHERE '+(table==='documents'?'id':'workspace_id')+'=? ORDER BY 1').all(process.argv[2]));
+console.log(createHash('sha256').update(JSON.stringify(rows)).digest('hex'));db.close();'''
+    return subprocess.run(['docker', 'exec', '-i', 'gaojian-compare-qa', 'node', '--input-type=module', '-', workspace],
+                          input=source, text=True, check=True, capture_output=True).stdout.strip()
+
+
+for _ in range(80):
+    try:
+        if request('/healthz')[0] == 200:
+            break
+    except Exception:
+        pass
+    time.sleep(.25)
+assert request('/api/versions?comparison=1&id=original')[0] == 401
+assert request('/api/auth/login', {'username': 'admin', 'password': 'admin123'})[0] == 200
+main_before = read()
+workspace = str(uuid.uuid4())
+assert request('/api/workspaces', {'id': workspace, 'name': 'Comparison QA'})[0] == 200
+source = r'''\documentclass{article}
+\title{Comparison QA}\author{Test Author}
+\begin{document}\maketitle
+\section{Observations}
+The first detector measures a signal.
+
+A paragraph to remove later.
+\begin{equation}x=1\label{eq:sample}\end{equation}
+\end{document}'''
+archive = io.BytesIO()
+with zipfile.ZipFile(archive, 'w') as output:
+    output.writestr('main.tex', source)
+boundary = 'comparison-' + uuid.uuid4().hex
+raw = (f'--{boundary}\r\nContent-Disposition: form-data; name="revision"\r\n\r\n0\r\n'
+       f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="comparison.zip"\r\nContent-Type: application/zip\r\n\r\n').encode() + archive.getvalue() + f'\r\n--{boundary}--\r\n'.encode()
+code, imported = request('/api/import', raw=raw, content_type='multipart/form-data; boundary=' + boundary)
+assert code == 200, imported
+paragraph = next(block['id'] for block in imported['seed']['blocks'] if 'first detector' in block['en'])
+equation = next(block['id'] for block in imported['seed']['blocks'] if block['type'] == 'math')
+removed = next(block['id'] for block in imported['seed']['blocks'] if 'remove later' in block['en'])
+initial = read()['state']
+original = comparison('original')
+assert original['blocks'][paragraph]['en'] == initial['blocks'][paragraph]['en']
+assert original['blocks'][paragraph]['zh'] == ''
+assert set(original) == {'version', 'manuscriptId', 'paper', 'blocks', 'assetFiles'}
+checks.append('original_and_private_read')
+
+action('edit', blockId=paragraph, lang='en', base=initial['blocks'][paragraph]['en'], value='The retained detector measures a signal.')
+action('edit', blockId=paragraph, lang='zh', base='', value='保留版本中的检测器测量信号。')
+action('edit', blockId=equation, lang='en', base=initial['blocks'][equation]['en'], value=initial['blocks'][equation]['en'].replace('x=1', 'x=2'))
+old_note = str(uuid.uuid4())
+action('comment', comment={'id': old_note, 'blockId': paragraph, 'lang': 'en', 'quote': 'retained detector', 'body': 'Check the retained detector.'})
+action('resolve', commentId=old_note, resolution='The term was checked.')
+version_a = action('checkpoint', label='First retained')['state']['checkpoint']['id']
+assert read()['state']['comments'][0]['archivedIn'] == version_a
+saved_a = comparison(version_a)
+assert saved_a['version']['id'] == version_a and saved_a['version']['label'] == 'First retained'
+assert saved_a['blocks'][paragraph]['en'] == 'The retained detector measures a signal.'
+assert saved_a['blocks'][paragraph]['zh'] == '保留版本中的检测器测量信号。'
+assert 'x=2' in saved_a['blocks'][equation]['en']
+assert not any(key in saved_a for key in ['comments', 'baseline', 'reviewBase', 'sourceDrafts'])
+code, historical = request('/api/versions?id=' + version_a)
+assert code == 200 and 'first detector' in historical['baseline'][paragraph]['en']
+assert historical['comments'][0]['resolvedAt'] and historical['comments'][0]['resolution']
+checks.append('saved_text_not_historical_review_baseline_or_comments')
+
+before_b = read()['state']
+action('edit', blockId=paragraph, lang='en', base=before_b['blocks'][paragraph]['en'], value='The second encoder measures a signal.')
+version_b = action('checkpoint', label='Second retained')['state']['checkpoint']['id']
+before_c = read()['state']
+action('edit', blockId=paragraph, lang='en', base=before_c['blocks'][paragraph]['en'], value='The current encoder measures a bright signal.')
+current_note = str(uuid.uuid4())
+action('comment', comment={'id': current_note, 'blockId': paragraph, 'lang': 'en', 'quote': 'current encoder', 'body': 'Current annotation.'})
+current = read()
+assert 'second encoder' in current['state']['baseline'][paragraph]['en']
+assert 'current encoder' in current['state']['blocks'][paragraph]['en']
+assert 'retained detector' in comparison(version_a)['blocks'][paragraph]['en']
+assert 'second encoder' in comparison(version_b)['blocks'][paragraph]['en']
+checks.append('arbitrary_version_and_last_are_independent')
+
+stable = digest()
+for vid in [version_a, version_b, 'original', version_b, version_a]:
+    comparison(vid)
+assert request('/api/versions?comparison=1&id=not-a-version')[0] == 404
+assert read() == current
+assert digest() == stable, 'Comparison reads must never change content, notes, baseline, versions or activity'
+assert next(note for note in read()['state']['comments'] if note['id'] == current_note)['body'] == 'Current annotation.'
+checks.append('switching_comparisons_is_read_only')
+
+workspace_other = str(uuid.uuid4())
+active_workspace = workspace
+workspace = workspace_other
+assert request('/api/workspaces', {'id': workspace, 'name': 'Other comparison workspace'})[0] == 200
+assert request('/api/versions?comparison=1&id=' + version_a)[0] == 404
+workspace = active_workspace
+checks.append('workspace_isolation')
+
+action('restore', versionId=version_a, expectedRevision=read()['revision'])
+assert read()['state']['blocks'][paragraph]['en'] == saved_a['blocks'][paragraph]['en']
+assert comparison(version_b)['blocks'][paragraph]['en'] == 'The second encoder measures a signal.'
+assert comparison(version_a) == saved_a
+checks.append('retained_text_stays_stable_after_restore')
+
+subprocess.run(['docker', 'restart', 'gaojian-compare-qa'], check=True, capture_output=True)
+for _ in range(80):
+    try:
+        if request('/healthz')[0] == 200:
+            break
+    except Exception:
+        pass
+    time.sleep(.25)
+assert comparison(version_a) == saved_a
+assert comparison(version_b)['blocks'][paragraph]['en'] == 'The second encoder measures a signal.'
+workspace = 'main'
+assert read() == main_before
+checks.append('persistent_versions_and_main_workspace_unchanged')
+print(json.dumps({'passed': len(checks), 'checks': checks}))

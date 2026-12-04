@@ -1,0 +1,4 @@
+interface:
+  display_name: "GaoJian"
+  short_description: "稿间论文协作：处理批注、修改双语文稿、管理文件和历史版本"
+  default_prompt: "使用 $gaojian 先读取所选工作区记忆索引，再检查状态；有待处理批注时先汇报处理方案，等待确认。"

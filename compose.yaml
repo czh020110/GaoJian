@@ -1,0 +1,38 @@
+name: gaojian
+services:
+  app:
+    image: gaojian:selfhosted
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-17830}:3000"
+      - "127.0.0.1:${OAUTH_CALLBACK_PORT:-1455}:1455"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATA_DIR: /data
+      INITIAL_USERNAME: ${INITIAL_USERNAME:-admin}
+      INITIAL_PASSWORD: ${INITIAL_PASSWORD:-admin123}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      AGENT_PROXY_URL: ${AGENT_PROXY_URL:-}
+      TRUST_PROXY: "1"
+      TZ: Asia/Shanghai
+    volumes:
+      - manuscript_data:/data
+    mem_limit: 768m
+    cpus: 1.5
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  manuscript_data:
+    name: ${MANUSCRIPT_DATA_VOLUME:-gaojian-data}
+    external: ${MANUSCRIPT_DATA_EXTERNAL:-false}

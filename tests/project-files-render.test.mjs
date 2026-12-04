@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {parseHTML} from 'linkedom';
+import {renderBlock, serialize} from '../lib/latex.ts';
+const source = path => '\\begin{figure}\n\\includegraphics{' + path + '}\n\\caption{A figure.}\n\\end{figure}';
+const endpoint = '/api/files?figure=1&workspace=main&v=changed';
+let passed = 0;
+function render(path, extra = {}) {
+  const {document, window} = parseHTML('<html><body><main></main></body></html>');
+  globalThis.Node = window.Node;
+  const root = document.querySelector('main');
+  root.innerHTML = renderBlock(source(path), 'figure', {cites:{}, refs:{}, assetEndpoint:endpoint, ...extra}, 1);
+  const caption = root.querySelector('.figure-caption');
+  assert.equal(serialize(caption), 'A figure.');
+  assert.equal(source(path).slice(Number(caption.dataset.editStart), Number(caption.dataset.editEnd)), 'A figure.');
+  return root;
+}
+let root = render('figures/renamed.png', {assetFiles:['figures/renamed.png']});
+assert.equal(root.querySelector('img').getAttribute('src'), endpoint + '&path=figures%2Frenamed.png');
+passed++;
+root = render('renamed', {assetFiles:['figures/renamed.pdf']});
+assert.equal(root.querySelector('object').getAttribute('data'), endpoint + '&path=renamed');
+assert.equal(root.querySelector('object').getAttribute('type'), null, 'let the authenticated response MIME choose an extensionless image or PDF');
+passed++;
+root = render('figures/deleted.pdf', {assetFiles:['figures/deleted.pdf']});
+assert(root.querySelector('object').getAttribute('data').startsWith(endpoint), 'deleted/replaced assets must use the live file service rather than a stale bundled preview');
+passed++;
+root = render('figures/original.pdf');
+assert.equal(root.querySelector('img').getAttribute('src'), '/figures/original.webp', 'unchanged bundled previews remain available');
+root = render('figures/imported.pdf', {assetId:'12345678-1234-4234-8234-123456789abc'});
+assert(root.querySelector('object').getAttribute('data').includes('path=figures%2Fimported.pdf'));
+passed++;
+console.log(JSON.stringify({passed,liveAssets:true,extensionlessReferences:true,sourceUnchanged:true}));

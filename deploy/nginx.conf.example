@@ -1,0 +1,17 @@
+# 放入目标域名现有的 HTTPS server 区块中。
+# Shanghai 的 OpenResty 使用 host 网络，可直接访问此地址。
+location / {
+    gzip on;
+    gzip_types text/plain application/javascript application/x-javascript text/javascript text/css application/xml application/json;
+    gzip_vary on;
+    proxy_pass http://127.0.0.1:17830;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+    proxy_buffering off;
+    client_max_body_size 2m;
+}

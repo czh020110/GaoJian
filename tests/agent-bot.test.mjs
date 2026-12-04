@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {agentBotState, latestReply, latestTurnTool, unreadSessionIds} from '../lib/agent-bot.ts';
+
+const base={items:[],running:false,phase:'idle',unread:false};
+const state=(extra={})=>agentBotState({...base,...extra});
+assert.equal(state(),'idle');
+assert.equal(state({hasComments:true}),'idle','annotations do not change the idle expression');
+assert.equal(state({hasChanges:true}),'idle','manuscript edits do not change the idle expression');
+assert.equal(state({hasComments:true,hasChanges:true}),'idle');
+assert.equal(state({unread:true,hasComments:true,hasChanges:true}),'bouncing');
+assert.equal(state({sending:true,unread:true}),'loading');
+assert.equal(state({running:true,phase:'waiting'}),'loading');
+assert.equal(state({running:true,phase:'thinking'}),'orbit');
+assert.equal(state({running:true,phase:'responding'}),'loading','writing requires real output text');
+const user={id:'u',role:'user'};
+const tool={id:'t',role:'tool'};
+const reply={id:'a',role:'assistant',text:'真实回复',streaming:true};
+for (const phase of ['tool','waiting','thinking','responding']) {
+  assert.equal(state({running:true,phase,items:[user,tool]}),'radar','tool-chain gaps stay in radar until text arrives');
+}
+assert.equal(state({running:true,phase:'responding',items:[user,tool,{...reply,text:'   '}]}),'radar');
+assert.equal(state({running:true,phase:'responding',items:[user,tool,reply]}),'writing');
+assert.equal(state({running:true,phase:'waiting',items:[user,tool,reply]}),'writing');
+assert.equal(state({running:true,phase:'thinking',items:[user,reply,tool]}),'radar');
+assert.equal(state({running:true,phase:'waiting',items:[user,tool,{id:'next',role:'user'}]}),'loading','old tools cannot set the new turn state');
+assert.equal(state({running:true,phase:'thinking',items:[user,tool,{id:'next',role:'user'}]}),'orbit');
+assert.equal(latestReply([reply]),undefined);
+assert.equal(latestReply([{...reply,streaming:false}]).id,'a');
+assert.equal(latestReply([{...reply,streaming:false,interrupted:true}]),undefined);
+const finishedTool={...tool,name:'read_workspace_memory',status:'completed'};
+const finalReply={...reply,streaming:false,replySummary:'已完成检查。'};
+assert.equal(latestTurnTool([user,finishedTool,reply]),finishedTool,'final text keeps the previous action until the full reply arrives');
+assert.equal(latestTurnTool([user,finishedTool,{...reply,streaming:false}]),finishedTool,'intermediate assistant text does not end the current turn');
+assert.equal(latestTurnTool([user,finishedTool,finalReply]),undefined);
+assert.equal(latestReply([user,finishedTool,finalReply]).replySummary,'已完成检查。');
+assert.equal(latestTurnTool([user,finishedTool,{id:'next',role:'user'}]),undefined);
+assert.equal(latestTurnTool([user,finishedTool,{id:'error',role:'error'}]),undefined);
+const sessions=[{id:'one',latest_reply_id:'a'},{id:'two',latest_reply_id:'b',run_id:'busy'},{id:'three',latest_reply_id:'c'}];
+assert.deepEqual(unreadSessionIds(sessions,{one:'a'}),['three']);
+assert.deepEqual(unreadSessionIds(sessions,{one:'a'},{id:'one',replyId:'new',running:false}),['one','three']);
+assert.deepEqual(unreadSessionIds(sessions,{one:'a'},{id:'one',replyId:'new',running:true}),['three']);
+assert.deepEqual(unreadSessionIds(sessions,{one:'a',three:'c'},{id:'four',replyId:'d',running:false}),['four']);
+console.log(JSON.stringify({passed:true,states:6,unifiedIdle:true,toolChainLatch:true,genuineOutput:true,unreadSessions:true}));

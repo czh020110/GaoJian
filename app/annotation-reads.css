@@ -1,0 +1,67 @@
+/* A reserved signal red, separate from the yellow and blue reply-origin dots. */
+.right-panel-toggle,
+.right-panel {
+  --annotation-unread: #c5283b;
+}
+
+.right-panel-toggle { position: relative; }
+.annotation-unread-badge {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: -5px;
+  inset-inline-end: -5px;
+  display: grid;
+  place-items: center;
+  min-inline-size: 17px;
+  block-size: 17px;
+  padding-inline: 4px;
+  border-radius: 999px;
+  background: var(--annotation-unread);
+  color: #fff;
+  font: 650 10px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.panel-subhead.annotation-filter-bar { gap: 10px; padding-block: 10px 12px; }
+.annotation-filters { display: flex; flex: 1; min-width: 0; gap: 2px; border-bottom: 1px solid var(--line); }
+.annotation-filter-bar .annotation-filters button {
+  flex: 1;
+  min-height: 32px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px 4px 0 0;
+  color: var(--subtle);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.annotation-filters button:hover { background: var(--accent-soft); color: var(--ink); }
+.annotation-filters button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 650; }
+.annotation-filter-bar .comment-list-controls .icon-btn { min-width: 32px; min-height: 32px; }
+
+.annotation-unread-dot {
+  display: inline-block;
+  flex: none;
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--annotation-unread);
+}
+.panel-tabs .annotation-unread-dot {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-start: calc(50% + 6px);
+}
+.annotation-reply-unread {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 18px;
+  block-size: 22px;
+  border-radius: 4px;
+}
+.annotation-replies li[data-unread] { cursor: pointer; border-radius: 5px; }
+.annotation-replies li[data-unread]:hover,
+.annotation-replies li[data-unread]:focus-within { background: var(--accent-soft); }
+.annotation-filters button:focus-visible,
+.annotation-reply-unread:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

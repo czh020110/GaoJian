@@ -1,0 +1,166 @@
+.merge-conflict-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  flex-shrink: 0;
+  padding: 5px 28px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.merge-conflict-banner .btn {
+  margin-inline-start: auto;
+}
+
+.merge-conflict-dot,
+.merge-conflict-text {
+  background: #f00;
+}
+
+.merge-conflict-dot {
+  display: inline-block;
+  inline-size: 8px;
+  block-size: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.paragraph-row .row-gutter:has(.merge-conflict-pin) {
+  opacity: 1;
+}
+
+.merge-conflict-pin {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: -7px;
+  border-radius: 50%;
+}
+
+.merge-conflict-pin:hover {
+  background: var(--panel);
+}
+
+.merge-conflict-text {
+  color: #000;
+  box-decoration-break: clone;
+}
+
+.merge-conflict-text a,
+.merge-conflict-text .annotation-highlight {
+  color: inherit;
+}
+
+.merge-conflict-text .annotation-highlight {
+  background: transparent;
+  box-shadow: none;
+}
+
+.rich-content .merge-conflict-text:has(> .latex-atom) {
+  display: inline-block;
+}
+
+.source-merge-dialog {
+  font-size: 13px;
+}
+
+.source-merge-dialog :is(p, pre, textarea) {
+  overflow-wrap: anywhere;
+}
+
+.source-merge-field {
+  display: grid;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.source-merge-field textarea,
+.source-merge-dialog pre {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace;
+  tab-size: 2;
+}
+
+.source-merge-field textarea {
+  resize: vertical;
+  min-height: 6em;
+}
+
+.source-merge-dialog pre {
+  white-space: pre-wrap;
+  max-height: 24vh;
+  overflow: auto;
+}
+
+.source-merge-dialog .source-merge-summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.source-merge-changes {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.source-merge-dialog h3 {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.source-conflict-location,
+.source-conflict-location > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.source-conflict-location {
+  justify-content: space-between;
+}
+
+.source-conflict-location p {
+  margin: 0;
+}
+
+.source-conflict-location .merge-conflict-dot {
+  margin-inline-end: 4px;
+}
+
+.source-conflict-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.source-conflict-base {
+  margin: 12px 0;
+}
+
+.source-conflict-base summary {
+  cursor: pointer;
+  color: var(--subtle);
+}
+
+.source-conflict-base pre {
+  margin-top: 6px;
+}
+
+.source-merge-dialog .modal-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .merge-conflict-banner { padding-inline: 16px; }
+  .source-conflict-versions { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

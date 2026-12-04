@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>登录 · 稿间</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="stylesheet" href="/login.css" />
+    <script src="/login.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <section class="login">
+        <div class="login-card">
+          <a class="brand" href="/login">稿间</a>
+          <div class="lock">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            >
+              <rect x="5" y="10" width="14" height="11" rx="3" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+            </svg>
+          </div>
+          <h2 id="auth-title">登录</h2>
+          <p class="hint" id="auth-hint">论文工作区</p>
+          <form id="login-form">
+            <label
+              >用户名<input
+                id="username"
+                name="username"
+                autocomplete="username"
+                required
+                maxlength="64"
+                /></label
+            ><label
+              >密码<input
+                id="password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+                maxlength="128"
+                placeholder="输入你的密码"
+            /></label>
+            <p id="error" role="alert" hidden></p>
+            <button id="submit" type="submit">进入工作台 <span>→</span></button>
+          </form>
+          <button id="auth-toggle" type="button" class="auth-toggle">没有账号？注册</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

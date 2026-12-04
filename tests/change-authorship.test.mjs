@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import {parseHTML} from 'linkedom';
+import {trackChanges,advanceTracking} from '../lib/change-tracking.ts';
+import {uniqueChangeAuthors} from '../lib/change-authors.mjs';
+import {renderDiff,renderRevision,serialize} from '../lib/latex.ts';
+const initial={en:'Hello old world.',zh:'',sync:'aligned'};
+let state={workspaceId:'main',blocks:{b:structuredClone(initial)},baseline:{b:structuredClone(initial)},comments:[],checkpoint:{id:'original',label:'Original',createdAt:'2026-01-01T00:00:00Z'},recentOps:[]};
+function change(value,user,stamp){const before=structuredClone(state),after=structuredClone(state);after.blocks.b.en=value;trackChanges(before,after,{userId:user,username:user,origin:'human'},stamp);state=after;}
+change('Hello new world.','Alice','2026-11-10T10:00:00Z');
+change('Hello new world!','Bob','2026-11-10T11:00:00Z');
+const tracking={base:state.baseline.b.changeTracking.en,current:state.blocks.b.changeTracking.en};
+const {document,window}=parseHTML('<html><body></body></html>');globalThis.Node=window.Node;
+const root=document.createElement('div');root.innerHTML=renderDiff(initial.en,state.blocks.b.en,{},tracking);
+const authors=element=>JSON.parse(element.getAttribute('data-edit-authors')).map(item=>item.username);
+assert.deepEqual(authors([...root.querySelectorAll('ins')].find(node=>node.textContent==='new')),['Alice']);
+assert.deepEqual(authors([...root.querySelectorAll('del')].find(node=>node.textContent==='old')),['Alice']);
+assert.deepEqual(authors([...root.querySelectorAll('ins')].find(node=>node.textContent==='!')),['Bob']);
+assert.equal(root.querySelector('ins').textContent,'new');
+const snapshot=structuredClone(state);state.baseline=structuredClone(state.blocks);state.checkpoint={id:'v1',label:'v1',createdAt:'2026-11-10T11:05:00Z'};
+change('Hello newer world!','Bob','2026-11-10T12:00:00Z');
+const historical=document.createElement('div');historical.innerHTML=renderDiff(snapshot.baseline.b.en,snapshot.blocks.b.en,{}, {base:snapshot.baseline.b.changeTracking.en,current:snapshot.blocks.b.changeTracking.en});
+assert.deepEqual(authors([...historical.querySelectorAll('ins')].find(node=>node.textContent==='new')),['Alice']);
+const old=document.createElement('div');old.innerHTML=renderDiff('old','new',{},undefined);
+assert.deepEqual(authors(old.querySelector('ins')),['ChatGPT']);
+const equation=document.createElement('div');equation.innerHTML=renderRevision('\\begin{equation}b\\end{equation}','\\begin{equation}a\\end{equation}','math',{},1,true);
+assert.equal(equation.querySelectorAll('[data-edit-authors]').length,2);
+const known={userId:'1',username:'Owner',provider:'ChatGPT',at:'2026-11-12T04:18:00Z'};
+const legacy={userId:'1',username:'ChatGPT',provider:'ChatGPT',at:''};
+const latest={...known,at:'2026-11-12T04:19:00Z',operationId:'latest'};
+const contributors=[known,legacy,{...known},latest];
+const originalContributors=JSON.stringify(contributors);
+assert.deepEqual(uniqueChangeAuthors(contributors),[latest]);
+assert.deepEqual(uniqueChangeAuthors([...contributors].reverse()),[latest]);
+assert.equal(JSON.stringify(contributors),originalContributors,'summary must not rewrite attribution history');
+const anotherModel={...known,provider:'Claude'},anotherOwner={...known,userId:'2',username:'Collaborator'};
+const human={userId:'1',username:'Owner',at:known.at};
+assert.deepEqual(uniqueChangeAuthors([legacy,known,anotherModel,anotherOwner,human]),[known,anotherModel,anotherOwner,human],'different users, models and human edits remain distinct');
+
+// Reproduce a word made of legacy characters and a new tracked edit. This
+// previously displayed the same ChatGPT/owner pair twice, once without a date.
+const original='We train.',previous='We training.',current='We trainings.';
+const baseTrack={runs:[{id:'base',from:0,length:original.length}],deleted:[]};
+const legacyTrack=advanceTracking(original,previous,baseTrack);
+const currentTrack=advanceTracking(previous,current,legacyTrack,known);
+const preservedTracking=JSON.stringify(currentTrack);
+const mixed=document.createElement('div');
+mixed.innerHTML=renderDiff(original,current,{}, {base:baseTrack,current:currentTrack});
+assert.deepEqual(JSON.parse(mixed.querySelector('ins').dataset.editAuthors),[known]);
+assert.equal(JSON.stringify(currentTrack),preservedTracking);
+const editable=mixed.cloneNode(true);editable.querySelectorAll('del').forEach(node=>node.remove());
+assert.equal(serialize(editable),current,'deduplication preserves manuscript text');
+
+const formulaBase='\\begin{equation}a\\end{equation}',formulaMiddle='\\begin{equation}b\\end{equation}',formulaCurrent='\\begin{equation}bc\\end{equation}';
+const formulaTrack={runs:[{id:'formula',from:0,length:formulaBase.length}],deleted:[]};
+const formulaPrevious=advanceTracking(formulaBase,formulaMiddle,formulaTrack,known);
+const formulaNext=advanceTracking(formulaMiddle,formulaCurrent,formulaPrevious,anotherModel);
+const formula=document.createElement('div');
+formula.innerHTML=renderRevision(formulaCurrent,formulaBase,'math',{},1,true,{base:formulaTrack,current:formulaNext});
+assert.deepEqual(JSON.parse(formula.querySelector('ins').dataset.editAuthors).map(author=>author.provider),['ChatGPT','Claude'],'formula summaries retain different models from the same owner at the same time');
+console.log('PASS: precise authors, deletions, history, legacy ownership, contributor deduplication and formula attribution');

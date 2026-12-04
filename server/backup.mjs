@@ -1,0 +1,1 @@
+import {backupDatabase} from './database.mjs';console.log(await backupDatabase('manual'));

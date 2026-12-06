@@ -15,20 +15,22 @@ function tabStops(modal: HTMLElement) {
 }
 
 export default function Modal({
-  title, children, onClose, closeOnBackdrop = true, wide = false, headerActions, className = "",
+  title, children, onClose, closeOnBackdrop = true, closeDisabled = false, wide = false, headerActions, className = "",
 }: {
-  title: string;
+  title: ReactNode;
   children: ReactNode;
   onClose?: () => void;
   closeOnBackdrop?: boolean;
+  closeDisabled?: boolean;
   wide?: boolean;
   headerActions?: ReactNode;
   className?: string;
 }) {
   const titleId = useId();
   const ref = useRef<HTMLElement>(null);
-  const close = useRef(onClose);
-  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  const dismiss = closeDisabled ? undefined : onClose;
+  const close = useRef(dismiss);
+  useLayoutEffect(() => { close.current = dismiss; }, [dismiss]);
   useLayoutEffect(() => {
     const modal = ref.current!;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -72,7 +74,9 @@ export default function Modal({
 
   return (
     <div className="modal-backdrop" onMouseDown={event => {
-      if (closeOnBackdrop && event.target === event.currentTarget) onClose?.();
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      if (closeOnBackdrop) dismiss?.();
     }}>
       <section ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}
         className={"modal " + (wide ? "wide " : "") + className}>
@@ -80,7 +84,7 @@ export default function Modal({
           <h2 id={titleId}>{title}</h2>
           <div className="modal-header-actions">
             {headerActions}
-            {onClose && <button type="button" className="icon-btn" aria-label="关闭对话框" onClick={onClose}>
+            {onClose && <button type="button" className="icon-btn" aria-label="关闭对话框" disabled={closeDisabled} onClick={dismiss}>
               <X size={17} strokeWidth={1.75} />
             </button>}
           </div>

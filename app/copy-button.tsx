@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, LoaderCircle, TriangleAlert } from "lucide-react";
 
-function copyWithSelection(text: string) {
+function copyWithSelection(text: string, button: HTMLButtonElement) {
   const focused = document.activeElement as HTMLElement | null;
   const selection = window.getSelection();
   const ranges = selection
@@ -11,8 +11,11 @@ function copyWithSelection(text: string) {
   const field = document.createElement("textarea");
   field.value = text;
   field.readOnly = true;
+  field.tabIndex = -1;
   field.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
-  document.body.appendChild(field);
+  // Keep the selection inside the dialog's focus boundary when copying from one.
+  const container = (button.isConnected ? button : focused)?.closest('[aria-modal="true"]') ?? document.body;
+  container.appendChild(field);
   try {
     field.focus({ preventScroll: true });
     field.select();
@@ -36,7 +39,7 @@ export default function CopyButton({ text, label = "复制源码" }: { text: str
     return () => clearTimeout(timer.current);
   }, [text]);
 
-  async function copy() {
+  async function copy(button: HTMLButtonElement) {
     const value = text;
     setStatus("copying");
     try {
@@ -44,7 +47,7 @@ export default function CopyButton({ text, label = "复制源码" }: { text: str
         if (!navigator.clipboard?.writeText) throw new Error("使用选区复制");
         await navigator.clipboard.writeText(value);
       } catch {
-        copyWithSelection(value);
+        copyWithSelection(value, button);
       }
       if (latest.current !== value) return;
       setStatus("copied");
@@ -58,7 +61,7 @@ export default function CopyButton({ text, label = "复制源码" }: { text: str
   const Icon = status === "copied" ? Check : status === "copying" ? LoaderCircle : status === "error" ? TriangleAlert : Copy;
   return (
     <button type="button" className="btn source-copy" aria-label={label}
-      data-status={status} disabled={status === "copying"} onClick={() => void copy()}>
+      data-status={status} disabled={status === "copying"} onClick={event => void copy(event.currentTarget)}>
       <Icon size={13} strokeWidth={1.75} className={status === "copying" ? "spin" : undefined} />
       <span aria-live="polite">{status === "copied" ? "已复制" : status === "error" ? "复制失败" : label}</span>
     </button>

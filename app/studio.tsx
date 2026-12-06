@@ -55,7 +55,7 @@ import { blockDisplayNumbers, formatBlockNumber } from "../lib/block-numbering";
 import AgentPanel from "./agent-panel";
 import WorkspacePicker from "./workspace-picker";
 import CopyButton from "./copy-button";
-import SourceDrawer from "./source-drawer";
+import SourceDialog from "./source-dialog";
 import { locateSourceConflicts, SourceConflictDialog, SourceMergeDialog } from "./source-merge";
 import "./source-merge.css";
 import ProjectFiles from "./project-files";
@@ -2007,7 +2007,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
         </div>
       )}
       {source && (
-        <SourceDrawer
+        <SourceDialog
           readOnly={!access.canEdit}
           doc={doc} source={source} mode={sourceMode}
           scope={sourceMode === "full" ? "full" : sourceMode === "chapter" && source.chapter === "references" ? "bib" : "chapter"}

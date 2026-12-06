@@ -123,6 +123,7 @@ const initialPrefs = {
   comparisonId: "LAST",
   sidebar: true,
   sidebarTab: "contents" as "contents" | "files",
+  sourceWrapLines: false,
 };
 export default function Studio({ workspace, workspaces, user, onWorkspaceChange, onWorkspacesUpdate }: {
   workspace: Workspace;
@@ -2012,6 +2013,8 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
           doc={doc} source={source} mode={sourceMode}
           scope={sourceMode === "full" ? "full" : sourceMode === "chapter" && source.chapter === "references" ? "bib" : "chapter"}
           caption={sourceCaption} value={sourcePreview}
+          wrapLines={prefs.sourceWrapLines}
+          onWrapLinesChange={enabled => setPrefs(previous => ({ ...previous, sourceWrapLines: enabled }))}
           onMode={setSourceMode} onClose={() => setSource(null)}
           onBlockChange={value => { const block = blocks.find(b => b.id === source.id); if (block) change(block,source.lang,value); }}
           onDownload={download}

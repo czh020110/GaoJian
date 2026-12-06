@@ -220,8 +220,9 @@
   color: var(--subtle);
   font-size: 11px;
 }
-.source-edit-toggle {padding:6px 10px;font-size:11px;white-space:nowrap}
+.source-edit-toggle,.source-wrap-toggle {padding:6px 10px;font-size:11px;white-space:nowrap}
 .source-edit-toggle[aria-pressed=true] {background:var(--bg)}
+.source-wrap-toggle[aria-pressed=true] {background:var(--panel);border-color:var(--border-hover)}
 .source-edit-error {padding:10px var(--source-dialog-inset);background:var(--remove);color:var(--remove-text);font-size:11px;line-height:1.8}
 .source-footer-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-inline-start:auto}
 .source-removed {padding:10px var(--source-dialog-inset);border-top:1px solid var(--border-subtle);font-size:11px;color:var(--subtle)}
@@ -232,24 +233,61 @@
 .source-removed pre,.source-removed-preview pre {white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.8 ui-monospace,monospace;color:var(--ink)}
 .source-removed-preview pre {background:var(--bg);padding:14px;border-radius:6px;max-height:35vh;overflow:auto}
 .source-editor {
+  --source-padding-block: 22px;
+  display: flex;
   flex: 1;
   min-height: 100px;
-  resize: none;
   background: var(--panel);
-  border: 0;
-  padding: 22px 24px;
   font: 12px/1.9 'SFMono-Regular', Consolas, monospace;
-  tab-size: 2;
+}
+.source-editor textarea,.source-line-gutter pre {
+  font: inherit;
+  padding-block: var(--source-padding-block);
   white-space: pre;
+}
+.source-editor textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  background: transparent;
+  border: 0;
+  padding-inline: 14px 24px;
   overflow: auto;
   overscroll-behavior: contain;
 }
+.source-editor textarea,.source-line-text { tab-size: 2; }
+.source-editor textarea[wrap=soft],.source-line-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.source-line-gutter {
+  flex: none;
+  overflow: clip;
+  background: var(--bg);
+  border-right: 1px solid var(--border-subtle);
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+.source-line-gutter pre {
+  position: relative;
+  margin: 0;
+  padding-inline: 8px 9px;
+  transform: translateY(var(--source-scroll-top, 0px));
+}
+.source-line-row {
+  display: grid;
+  grid-template-columns: 100% var(--source-wrap-width, 100vw);
+  align-items: start;
+}
+.source-line-text { visibility: hidden; text-align: start; }
 @media(max-width:700px) {
   .modal-backdrop:has(> .source-dialog) { padding: 12px; }
   .modal.source-dialog { --source-dialog-inset: 14px; width: 100%; height: 100%; }
   .source-dialog > header,.source-dialog > footer { padding-block: 10px; }
   .source-dialog > nav { column-gap: 12px; }
-  .source-editor { padding: 16px; font-size: 11px; }
+  .source-editor { --source-padding-block: 16px; font-size: 11px; }
+  .source-editor textarea { padding-inline: 10px 16px; }
 }
 @media(max-width:520px) {
   .source-dialog-caption { display: none; }
@@ -260,6 +298,7 @@
   .source-dialog > header h2 { gap: 6px; font-size: 13px; }
   .source-dialog > header .modal-header-actions { gap: 4px; margin-inline-start: auto; }
   .source-dialog > header .btn { padding-inline: 7px; }
+  .source-dialog .source-wrap-toggle span { display: none; }
   .source-dialog > header .source-copy span { position: absolute; clip-path: inset(50%); }
 }
 .version-annotations {padding:10px 0 20px;border-bottom:1px solid var(--line)}

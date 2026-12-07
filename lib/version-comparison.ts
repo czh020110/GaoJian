@@ -20,6 +20,10 @@ export type ComparisonRow = {
 };
 const empty = (): Content => ({ en: "", zh: "", sync: "en-updated" });
 
+export function isCurrentReadingRow(row: Pick<ComparisonRow, "block" | "content" | "removed">) {
+  return !row.removed && isReadingBlock(row.block, row.content);
+}
+
 /**
  * A revision is determined by the rendered English/Chinese text pair.
  * Operation metadata (sync flags, tracking runs, timestamps and authors) can
@@ -60,7 +64,7 @@ export function savedComparison(version: VersionChoice, paper: Manuscript, state
   };
 }
 
-export function comparisonRows(paper: Manuscript, state: DocState, selected: SavedComparison | null = null): ComparisonRow[] {
+export function comparisonRows(paper: Manuscript, state: DocState, selected: SavedComparison | null = null, editingBlockId?: string): ComparisonRow[] {
   const samePaper = !selected || (state.manuscriptId || "initial") === (selected.manuscriptId || "initial");
   const baseline = selected ? samePaper ? selected.blocks : {} : state.baseline;
   const current = new Map(paper.blocks.map(block => [block.id, block]));
@@ -91,7 +95,7 @@ export function comparisonRows(paper: Manuscript, state: DocState, selected: Sav
     });
   }
   return rows.flatMap(row => [...(before.get(row.block.id) || []), row]).concat(pending)
-    .filter(row => isReadingBlock(row.block, row.content, row.baseline));
+    .filter(row => (!row.removed && row.block.id === editingBlockId) || isReadingBlock(row.block, row.content, row.baseline));
 }
 
 export function comparisonChapters(paper: Manuscript, state: DocState, rows: readonly Pick<ComparisonRow, "block" | "content" | "baseline" | "removed">[], selected: SavedComparison | null = null) {

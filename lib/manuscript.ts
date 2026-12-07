@@ -79,12 +79,11 @@ export function isSourceMetadata(source: string): boolean {
   return found;
 }
 
+/** A retained version can supply the text of a deletion during comparison. */
 export function isReadingBlock(block: Block, content: Pick<Content, "en" | "zh"> = block, baseline?: Pick<Content, "en" | "zh">) {
-  if (block.type !== "metadata" && !(block.type === "paragraph" && isSourceMetadata(block.en))) return true;
-  // Preserve any actual text an author previously entered into an old metadata
-  // row, and preserve its deletion in a comparison. No content is discarded.
+  const metadata = block.type === "metadata" || (block.type === "paragraph" && isSourceMetadata(block.en));
   return [content.en, content.zh, baseline?.en, baseline?.zh]
-    .some(value => Boolean(value?.trim()) && !isSourceMetadata(value!));
+    .some(value => value && value.trim() && (!metadata || !isSourceMetadata(value)));
 }
 
 function command(source: string, name: string) {

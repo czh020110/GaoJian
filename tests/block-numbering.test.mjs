@@ -20,7 +20,8 @@ function moduleUrl(filename) {
 }
 const { parseManuscript } = await import(moduleUrl('lib/manuscript.ts'));
 const { blockDisplayNumbers, formatBlockNumber } = await import(moduleUrl('lib/block-numbering.ts'));
-const { comparisonRows, savedComparison } = await import(moduleUrl('lib/version-comparison.ts'));
+const { comparisonRows, isCurrentReadingRow, savedComparison } = await import(moduleUrl('lib/version-comparison.ts'));
+const { reviewRows } = await import(moduleUrl('lib/review-state.ts'));
 const source = String.raw`\documentclass{article}
 \title{Numbering specimen}\author{A. Researcher}
 \begin{document}\maketitle
@@ -86,5 +87,33 @@ const metadata = paper.blocks.find(block => block.type === 'metadata');
 const translated = structuredClone(state);
 translated.blocks[metadata.id].zh = 'Actual author-entered prose must remain visible.';
 assert(blockDisplayNumbers(paper, translated).has(metadata.id));
+
+// Clearing both languages leaves the original block IDs in the manuscript index.
+const cleared = structuredClone(state);
+const equation = body.find(block => block.type === 'math');
+cleared.blocks[removed.id] = { en: '', zh: '', sync: 'en-updated' };
+cleared.blocks[equation.id] = { en: '\n ', zh: '\u00a0', sync: 'en-updated' };
+for (const rows of [comparisonRows(paper, cleared), reviewRows(paper, cleared)]) {
+  for (const block of [removed, equation]) {
+    const row = rows.find(row => row.block.id === block.id);
+    assert.equal(row.baseline.en, block.en, 'keep the deletion in the version comparison');
+    assert(!isCurrentReadingRow(row), 'hide a cleared block when the revisions are off');
+    assert(!blockDisplayNumbers(paper, cleared).has(block.id));
+  }
+}
+cleared.baseline = structuredClone(cleared.blocks);
+const clearedNumbers = blockDisplayNumbers(paper, cleared);
+for (const block of [removed, equation]) {
+  assert(!clearedNumbers.has(block.id), 'an empty retained block must not occupy a reading number');
+  assert(!comparisonRows(paper, cleared).some(row => row.block.id === block.id));
+  assert(!reviewRows(paper, cleared).some(row => row.block.id === block.id));
+  assert(comparisonRows(paper, cleared, selected).some(row => row.block.id === block.id && row.baseline.en));
+}
+assert.equal(clearedNumbers.get(final.id), body.length - 2);
+assert(comparisonRows(paper, cleared, null, removed.id).some(row => row.block.id === removed.id), 'leave the active editor mounted while replacing its text');
+cleared.blocks[removed.id].zh = '仅保留中文。';
+assert(blockDisplayNumbers(paper, cleared).has(removed.id));
+assert(isCurrentReadingRow(comparisonRows(paper, cleared).find(row => row.block.id === removed.id)));
+
 assert.equal(JSON.stringify({paper,state}), before, 'numbering must not migrate IDs or modify manuscript state');
-console.log(JSON.stringify({passed:6,continuousBodyNumbers:true,opaqueIdsPreserved:true,filterStable:true,comparisonStable:true,historicalNumbersIndependent:true}));
+console.log(JSON.stringify({passed:7,continuousBodyNumbers:true,opaqueIdsPreserved:true,filterStable:true,comparisonStable:true,historicalNumbersIndependent:true,clearedBlocksHidden:true}));

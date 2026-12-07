@@ -10,7 +10,7 @@ import { renderHistoricalBlock } from "../lib/review-render";
 import { commentOrigin, commentSourceLabel } from "../lib/comments";
 import { reviewComments, reviewRows, reviewSources, reviewSummary } from "../lib/review-state";
 import { manuscriptOutline, navigationStatuses } from "../lib/section-navigation";
-import { comparisonChapters } from "../lib/version-comparison";
+import { comparisonChapters, isCurrentReadingRow } from "../lib/version-comparison";
 import { blockDisplayNumbers, formatBlockNumber } from "../lib/block-numbering";
 import type { Manuscript } from "../lib/manuscript";
 import type { AnnotationModelTarget, Comment, DocState, Lang } from "../lib/types";
@@ -67,7 +67,7 @@ export default function VersionReview({ state, paper, ctx, showComments = true, 
   const [expandedResolutions, setExpandedResolutions] = useState<Set<string>>(() => new Set());
   const root = useRef<HTMLDivElement>(null), text = useRef<HTMLDivElement>(null), noteList = useRef<HTMLElement>(null);
   const rows = useMemo(() => reviewRows(paper, state), [paper, state]);
-  const visibleRows = useMemo(() => rows.filter(row => diff || !row.removed), [rows, diff]);
+  const visibleRows = useMemo(() => diff ? rows : rows.filter(isCurrentReadingRow), [rows, diff]);
   const visibleIds = useMemo(() => new Set(visibleRows.map(row => row.block.id)), [visibleRows]);
   const displayNumbers = useMemo(() => blockDisplayNumbers(paper, state), [paper, state]);
   const comments = useMemo(() => showComments ? reviewComments(state) : [], [state, showComments]);
@@ -205,7 +205,7 @@ export default function VersionReview({ state, paper, ctx, showComments = true, 
   }
   function locate(comment: Comment, fromDocument = false) {
     if (fromDocument) expandResolution(comment.id, true);
-    if (state.removedBlocks?.[comment.blockId] && available) setDiff(true);
+    if (available && !visibleIds.has(comment.blockId) && rows.some(row => row.block.id === comment.blockId)) setDiff(true);
     prioritize(comment.blockId, true);
     setNotesOpen(true); setFocused(comment);
   }
@@ -233,7 +233,7 @@ export default function VersionReview({ state, paper, ctx, showComments = true, 
           {visibleRows.map(row => {
             const active = hydrated.has(row.block.id);
             return <section className={"history-row" + (row.removed ? " removed" : "")} id={"history-row-" + row.block.id} data-row-id={row.block.id} key={row.block.id}>
-              <small className="history-row-id" title={row.block.id}>{row.removed ? "−" : formatBlockNumber(displayNumbers.get(row.block.id)) || row.block.type}</small>
+              <small className="history-row-id" title={row.block.id}>{isCurrentReadingRow(row) ? formatBlockNumber(displayNumbers.get(row.block.id)) || row.block.type : "−"}</small>
               {(["en", "zh"] as Lang[]).map(lang => <HistoryCell key={lang} row={row} lang={lang} ctx={ctx} diff={diff} active={active}
                 comments={commentsByCell.get(row.block.id + ":" + lang) || []} onNote={comment => locate(comment, true)}/>)}
             </section>;

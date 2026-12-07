@@ -66,7 +66,7 @@ import ChangeTooltip from "./change-tooltip";
 import SectionNavigation, { SectionStatusDots, SectionStatusLegend } from "./section-navigation";
 import { sectionOutline, navigationStatuses } from "../lib/section-navigation";
 import { CommentIdentity, VersionAuthorStack, type Participant } from "./identity";
-import { comparisonRows, comparisonChapters, changedComparisonRows, comparisonChangeCount, type SavedComparison, type VersionChoice } from "../lib/version-comparison";
+import { comparisonRows, comparisonChapters, changedComparisonRows, comparisonChangeCount, isCurrentReadingRow, type SavedComparison, type VersionChoice } from "../lib/version-comparison";
 import CommentResolution, { ResolutionResult } from "./comment-resolution";
 import { AnnotationReplies } from "./annotation-replies";
 import { useAnnotationReads } from "./use-annotation-reads";
@@ -202,6 +202,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
       body: string;
     } | null>(null);
   const [revertingBlock, setRevertingBlock] = useState("");
+  const [editingBlockId, setEditingBlockId] = useState<string>();
   const [paragraphRestore, setParagraphRestore] = useState<ParagraphRestore | null>(null);
   const [paragraphRestoreError, setParagraphRestoreError] = useState("");
   const [annotationFocus, setAnnotationFocus] = useState<Comment | null>(null);
@@ -424,13 +425,16 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
   const displayNumbers = useMemo(() => seed ? blockDisplayNumbers(seed, state) : new Map<string, number>(), [seed, state]);
   const activeComparison = comparison && comparison.version.id === prefs.comparisonId ? comparison : null;
   const comparisonReady = prefs.comparisonId === "LAST" || Boolean(activeComparison);
-  const rows = useMemo(() => seed && state ? comparisonRows(seed, state, activeComparison) : [], [seed, state, activeComparison]);
+  const showDiff = prefs.diff && comparisonReady;
+  const rows = useMemo(() => seed && state ? comparisonRows(seed, state, activeComparison, editingBlockId) : [], [seed, state, activeComparison, editingBlockId]);
+  const displayedRows = useMemo(() => showDiff ? rows : rows.filter(row =>
+    (!row.removed && row.block.id === editingBlockId) || isCurrentReadingRow(row)), [rows, showDiff, editingBlockId]);
   const changedRows = useMemo(() => comparisonReady ? changedComparisonRows(rows) : [], [rows, comparisonReady]);
   const changeCount = useMemo(() => comparisonChangeCount(changedRows), [changedRows]);
   const chapterChangeCount = useMemo(() => comparisonChangeCount(changedRows.filter(row => row.block.chapter === prefs.chapter)), [changedRows, prefs.chapter]);
   const chapters = useMemo(() => seed && state
-    ? comparisonChapters(seed, state, rows.filter(row => (prefs.diff && comparisonReady) || !row.removed), activeComparison) : [],
-    [seed, state, rows, activeComparison, prefs.diff, comparisonReady]);
+    ? comparisonChapters(seed, state, displayedRows, activeComparison) : [],
+    [seed, state, displayedRows, activeComparison]);
   const chapterKey = JSON.stringify(chapters);
   const labels = documentLabels(seed?.original || "");
   const hasReferences = Boolean(seed?.bib?.trim() || /\\(?:bibliography|printbibliography|begin\{thebibliography\})/.test(maskComments(seed?.original || "")));
@@ -536,12 +540,11 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
       : versions.find(version => version.id === prefs.comparisonId)?.label || "加载中");
   const selectedVersion = activeComparison?.version ||
     (prefs.comparisonId === "LAST" ? null : versions.find(version => version.id === prefs.comparisonId) || null);
-  const showDiff = prefs.diff && comparisonReady;
-  const visible = rows.filter(
+  const visible = displayedRows.filter(
     (row) =>
-      (showDiff || !row.removed) && !["title", "author"].includes(row.block.type) &&
+      !["title", "author"].includes(row.block.type) &&
       row.block.chapter === prefs.chapter &&
-      (scope !== "changed" || changed.some((c) => c.id === row.block.id)),
+      (scope !== "changed" || (!row.removed && row.block.id === editingBlockId) || changed.some((c) => c.id === row.block.id)),
   );
   const chapter = chapters.find((c: string[]) => c[0] === prefs.chapter) ||
     chapters[0] || ["", ""];
@@ -691,7 +694,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
     setSourceMode(mode);
   }
   function go(id: string, comment?: Comment) {
-    const b = rows.find(row => row.block.id === id && (showDiff || !row.removed))?.block;
+    const b = displayedRows.find(row => row.block.id === id)?.block;
     if (!b) { if (state?.removedBlocks?.[id]) setRemovedBlockId(id); return; }
     setScope("all");
     setPrefs((p) => ({ ...p, chapter: b.chapter }));
@@ -708,7 +711,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
     const f = (e: Event) => go((e as CustomEvent).detail);
     window.addEventListener("goto-block", f);
     return () => window.removeEventListener("goto-block", f);
-  }, [seed, activeComparison, showDiff]);
+  }, [displayedRows, state?.removedBlocks]);
   function expandResolution(id: string, expanded: boolean) {
     setExpandedResolutions(previous => {
       const next = new Set(previous);
@@ -1394,6 +1397,14 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
                         key={b.id}
                         className={"paragraph-row row-" + b.type + (row.removed ? " comparison-removed-row" : "")}
                         data-display-number={displayNumber}
+                        onFocus={event => {
+                          if (!row.removed && event.target.isContentEditable) setEditingBlockId(b.id);
+                        }}
+                        onBlur={event => {
+                          if (!event.currentTarget.contains(event.relatedTarget)) {
+                            setEditingBlockId(previous => previous === b.id ? undefined : previous);
+                          }
+                        }}
                       >
                         <div className="row-gutter">
                           <span title={(displayNumber === undefined ? "对照区块" : "区块 " + formatBlockNumber(displayNumber)) + " · ID " + b.id}>

@@ -483,7 +483,7 @@ export async function invokeManuscriptTool(
         display_label: formatBlockNumber(displayNumbers.get(block.id)) ?? null,
         type: block.type,
         chapter: block.chapter,
-        rendered: isReadingBlock(block, doc.state.blocks[block.id], doc.state.baseline[block.id]),
+        rendered: isReadingBlock(block, doc.state.blocks[block.id]),
         ...(block.referenceOwner ? { reference_owner: block.referenceOwner } : {}),
         ...(full
           ? {

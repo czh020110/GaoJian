@@ -6,12 +6,12 @@ import type { DocState } from "./types";
  * Build this before chapter/search/revision filtering so every view agrees. */
 export function blockDisplayNumbers(
   paper: Pick<Manuscript, "blocks">,
-  state?: Pick<DocState, "blocks"> & Partial<Pick<DocState, "baseline">>,
+  state?: Pick<DocState, "blocks">,
 ) {
   const numbers = new Map<string, number>();
   for (const block of paper.blocks) {
     if (["title", "author"].includes(block.type) ||
-        !isReadingBlock(block, state?.blocks[block.id], state?.baseline?.[block.id])) continue;
+        !isReadingBlock(block, state?.blocks[block.id])) continue;
     numbers.set(block.id, numbers.size + 1);
   }
   return numbers;

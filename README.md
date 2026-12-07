@@ -1,6 +1,34 @@
 # 稿间
 
-中英对照 LaTeX 论文协作工作台。应用、数据、账户及协作接口运行在自托管 Docker 环境。
+稿间（GaoJian）是一个自托管的中英对照 LaTeX 论文协作工作台。作者和协作者可以在浏览器中修改稿件、核对译文和审阅改动。
+
+## 主要功能
+
+- **双语对照编辑**。导入 LaTeX 项目 ZIP 或单个 `.tex` 文件，逐段编辑英文主稿和中文译文，导出含修订后英文主稿的 LaTeX 工程。[编辑与版本](#编辑与版本)
+- **批注与版本**。邀请协作者为具体文字添加批注、追评并记录处理结果。保留版本快照后，可以对照差异或恢复历史稿件。[分享与身份](#分享与身份)
+- **AI 与 MCP 协作**。配置模型后可使用站内 Agent，也可通过 MCP 连接外部 AI 客户端，按工作区权限读取文稿、添加批注和修改指定文本。[AI 协作](#ai-协作)
+
+## Docker 快速开始
+
+准备好 Git、Docker、Docker Compose 插件和 `curl`，然后执行以下命令。
+
+```sh
+git clone https://github.com/czh020110/GaoJian.git
+cd GaoJian
+cp .env.example .env
+```
+
+首次启动前，在 `.env` 中设置初始用户名 `INITIAL_USERNAME`，并务必将示例中的 `INITIAL_PASSWORD` 换成随机生成的强密码。这两个设置只在首次创建账户时生效。
+
+```sh
+docker compose up --build --wait
+docker compose ps
+curl -fsS http://127.0.0.1:17830/healthz
+```
+
+健康检查应返回 `{"status":"ok"}`。在运行 Docker 的机器上打开 <http://127.0.0.1:17830>，用刚设置的账户登录。默认工作区为空，点击「选择论文文件」即可导入文稿。
+
+默认只监听本机，账户和稿件保存在 `gaojian-data` 数据卷中。反向代理、数据保留和升级方式见[部署与更新](#部署与更新)。
 
 ## 部署与更新
 

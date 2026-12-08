@@ -1568,7 +1568,9 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
                   {commentFilters.map(filter => <button key={filter.id} type="button"
                     ref={commentFilter === filter.id ? activeCommentFilter : undefined}
                     aria-pressed={commentFilter === filter.id} onClick={() => setCommentFilter(filter.id)}>
-                    {filter.label}{filter.id === "all" && ` ${activeComments.length}`}
+                    {filter.label}
+                    {filter.id === "all" && ` ${activeComments.length}`}
+                    {filter.id === "unread" && unreadAnnotations > 0 && ` ${unreadAnnotations}`}
                   </button>)}
                 </div>}
                 <div className="comment-list-controls">

@@ -304,7 +304,11 @@ MCP 的 `resolve_annotation` 和 `update_annotation(status="completed")` 采用�
 
 ## 备份与恢复
 
-运行时每 6 小时生成一致性 SQLite 备份，位于数据卷 `/data/backups`，不影响当前版本基准。可随时手动备份：
+运行时每 6 小时在数据卷 `/data/backups` 生成一份一致性 SQLite 备份。每次定时备份成功后，清理超过 48 小时的定时备份和配套密钥。手动和专项数据库备份单独保留。网页中的「保留版本」作为文稿快照存放于生产数据库。
+
+网页在恢复历史版本或导入新稿件前会自动保存一份稿件快照。服务启动时及之后每 6 小时清理超过 48 小时的这类快照。网页手动保留的版本持续保留，已分配的版本编号不重复使用。
+
+可随时手动备份：
 
 ```sh
 docker compose exec -T app node server/backup.mjs

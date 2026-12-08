@@ -678,6 +678,7 @@ export async function mutate(
               .prepare("SELECT label FROM checkpoints WHERE id=? AND workspace_id=?")
               .bind(action.versionId, workspaceId)
               .first<any>();
+      if (!target) throw new AppError(404, "版本不存在于此工作区");
       if (identity) trackChanges(current.state, restored, identity, now(), action.id);
       restored.baseline = structuredClone(restored.blocks);
       for (const removed of Object.values(restored.removedBlocks || {}))
@@ -709,7 +710,7 @@ export async function mutate(
       queries.push(
         DB()
           .prepare(
-            "INSERT INTO checkpoints (id,label,payload,created_at,actor,workspace_id) SELECT ?,?,?,?,?,? FROM documents WHERE id=? AND revision=?",
+            "INSERT INTO checkpoints (id,label,payload,created_at,actor,workspace_id,automatic_backup) SELECT ?,?,?,?,?,?,? FROM documents WHERE id=? AND revision=?",
           )
           .bind(
             version.id,
@@ -718,6 +719,7 @@ export async function mutate(
             stamp,
             actor,
             workspaceId,
+            Number(action.kind === "restore"),
             workspaceId,
             current.revision,
           ),
@@ -823,7 +825,7 @@ export async function importManuscript(
     if (locked.revision !== expectedRevision)
       throw new AppError(409, "文稿已更新，请先同步后再导入");
     if (current.state.manuscriptId !== "empty")
-      db.prepare("INSERT INTO checkpoints (id,label,payload,created_at,actor,workspace_id) VALUES (?,?,?,?,?,?)").run(
+      db.prepare("INSERT INTO checkpoints (id,label,payload,created_at,actor,workspace_id,automatic_backup) VALUES (?,?,?,?,?,?,1)").run(
         crypto.randomUUID(),
         "导入前自动备份 · " + getSeed(current.state).metadata!.shortTitle,
         JSON.stringify(current.state), stamp, actor, workspaceId,
@@ -918,18 +920,14 @@ export async function renameVersion(
 export async function listVersionSummaries(workspaceId = DEFAULT_WORKSPACE) {
   const versions = await listVersions(workspaceId);
   const db = getDatabase();
-  db.exec(`CREATE TABLE IF NOT EXISTS workspace_version_summaries(
-    workspace_id TEXT NOT NULL,version_id TEXT NOT NULL,created_at TEXT NOT NULL,
-    override_stamp TEXT NOT NULL,summary_version INTEGER NOT NULL,payload TEXT NOT NULL,
-    PRIMARY KEY(workspace_id,version_id)
-  )`);
   const overrideStamp = (db.prepare("SELECT COALESCE(MAX(updated_at),'') AS stamp FROM annotation_model_overrides WHERE workspace_id=?").get(workspaceId) as { stamp?: string } | undefined)?.stamp || "";
   const cachedRows = db.prepare("SELECT version_id,created_at,override_stamp,summary_version,payload FROM workspace_version_summaries WHERE workspace_id=?").all(workspaceId) as {
     version_id: string; created_at: string; override_stamp: string; summary_version: number; payload: string;
   }[];
   const cachedById = new Map(cachedRows.map(row => [row.version_id, row]));
   const upsert = db.prepare(`INSERT INTO workspace_version_summaries(workspace_id,version_id,created_at,override_stamp,summary_version,payload)
-    VALUES(?,?,?,?,?,?) ON CONFLICT(workspace_id,version_id) DO UPDATE SET
+    SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM checkpoints WHERE workspace_id=? AND id=?) OR ?='original'
+    ON CONFLICT(workspace_id,version_id) DO UPDATE SET
     created_at=excluded.created_at,override_stamp=excluded.override_stamp,summary_version=excluded.summary_version,payload=excluded.payload`);
   const results = [];
   for (const version of versions) {
@@ -938,9 +936,17 @@ export async function listVersionSummaries(workspaceId = DEFAULT_WORKSPACE) {
       results.push({ ...version, summary: JSON.parse(hit.payload) });
       continue;
     }
-    const state = await readVersion(version.id, workspaceId);
+    let state: DocState;
+    try {
+      state = await readVersion(version.id, workspaceId);
+    } catch (error) {
+      // An automatic backup can expire after the version list was read.
+      if (version.id !== "original" && error instanceof AppError && error.status === 404 &&
+          !db.prepare("SELECT 1 FROM checkpoints WHERE workspace_id=? AND id=?").get(workspaceId, version.id)) continue;
+      throw error;
+    }
     const summary = computeVersionSummary(getSeed(state), state, version.actor);
-    upsert.run(workspaceId, version.id, version.createdAt, overrideStamp, VERSION_SUMMARY_CACHE_VERSION, JSON.stringify(summary));
+    upsert.run(workspaceId, version.id, version.createdAt, overrideStamp, VERSION_SUMMARY_CACHE_VERSION, JSON.stringify(summary), workspaceId, version.id, version.id);
     results.push({ ...version, summary });
   }
   return results;

@@ -4,6 +4,11 @@ import path from "node:path";
 export const dataDir = process.env.DATA_DIR || path.join(process.cwd(), "var");
 export const legacyPaperDir = path.join(dataDir, "legacy-paper");
 export const legacySeedPath = path.join(legacyPaperDir, "seed.json");
+const createCheckpointNumberTrigger = `CREATE TRIGGER checkpoint_readable_number AFTER INSERT ON checkpoints BEGIN
+  INSERT INTO workspace_version_numbers(workspace_id,version_id,number)
+    SELECT NEW.workspace_id,NEW.id,COALESCE(MAX(number),0)+1 FROM workspace_version_numbers WHERE workspace_id=NEW.workspace_id;
+END;`;
+
 export function getDatabase() {
   if (globalThis.__piMafDatabase) return globalThis.__piMafDatabase;
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -282,10 +287,7 @@ export function getDatabase() {
       );
       INSERT INTO workspace_version_numbers(workspace_id,version_id,number)
         SELECT workspace_id,id,ROW_NUMBER() OVER(PARTITION BY workspace_id ORDER BY julianday(created_at),rowid) FROM checkpoints;
-      CREATE TRIGGER checkpoint_readable_number AFTER INSERT ON checkpoints BEGIN
-        INSERT INTO workspace_version_numbers(workspace_id,version_id,number)
-          SELECT NEW.workspace_id,NEW.id,COALESCE(MAX(number),0)+1 FROM workspace_version_numbers WHERE workspace_id=NEW.workspace_id;
-      END;
+      ${createCheckpointNumberTrigger}
       CREATE TABLE workspace_annotation_numbers(
         workspace_id TEXT NOT NULL REFERENCES workspaces(id),comment_id TEXT NOT NULL,number INTEGER NOT NULL,
         PRIMARY KEY(workspace_id,comment_id),UNIQUE(workspace_id,number)
@@ -313,6 +315,47 @@ export function getDatabase() {
       );
       PRAGMA user_version=16; COMMIT`);
   }
+  if (db.prepare("PRAGMA user_version").get().user_version < 17) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (db.prepare("PRAGMA user_version").get().user_version < 17) {
+        // Labels can be changed. Classify only old snapshots with unambiguous creation activity.
+        db.exec(`ALTER TABLE checkpoints ADD COLUMN automatic_backup INTEGER NOT NULL DEFAULT 0;
+          UPDATE checkpoints AS c SET automatic_backup=1
+            WHERE EXISTS (SELECT 1 FROM activity a WHERE a.workspace_id=c.workspace_id AND a.created_at=c.created_at AND a.kind IN ('restore','import'))
+              AND NOT EXISTS (SELECT 1 FROM activity a WHERE a.workspace_id=c.workspace_id AND a.created_at=c.created_at AND a.kind='checkpoint')
+              AND (SELECT COUNT(*) FROM checkpoints other WHERE other.workspace_id=c.workspace_id AND other.created_at=c.created_at)=1;
+          CREATE INDEX checkpoints_automatic_backup_time ON checkpoints(julianday(created_at)) WHERE automatic_backup=1;`);
+
+        // Keep the number reservation after expiry so later snapshots cannot reuse a published number.
+        db.exec(`DROP TRIGGER checkpoint_readable_number;
+          CREATE TABLE version_number_reservations(
+            workspace_id TEXT NOT NULL REFERENCES workspaces(id),version_id TEXT PRIMARY KEY,
+            number INTEGER NOT NULL,UNIQUE(workspace_id,number)
+          );
+          INSERT INTO version_number_reservations(workspace_id,version_id,number)
+            SELECT workspace_id,version_id,number FROM workspace_version_numbers;
+          DROP TABLE workspace_version_numbers;
+          ALTER TABLE version_number_reservations RENAME TO workspace_version_numbers;
+          ${createCheckpointNumberTrigger}
+          CREATE TABLE IF NOT EXISTS workspace_version_summaries(
+            workspace_id TEXT NOT NULL,version_id TEXT NOT NULL,created_at TEXT NOT NULL,
+            override_stamp TEXT NOT NULL,summary_version INTEGER NOT NULL,payload TEXT NOT NULL,
+            PRIMARY KEY(workspace_id,version_id)
+          );
+          CREATE TRIGGER checkpoint_remove_derived_data AFTER DELETE ON checkpoints BEGIN
+            DELETE FROM workspace_version_summaries WHERE workspace_id=OLD.workspace_id AND version_id=OLD.id;
+            DELETE FROM workspace_memory_jobs WHERE workspace_id=OLD.workspace_id AND version_id=OLD.id;
+          END;
+          PRAGMA user_version=17;`);
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      db.close();
+      throw error;
+    }
+  }
   fs.chmodSync(path.join(dataDir, "pimaf.sqlite"), 0o600);
   globalThis.__piMafDatabase = db;
   return db;
@@ -328,19 +371,47 @@ export function resolveWorkspaceIdentifier(identifier) {
   return row?.id || null;
 }
 
+const automaticBackupRetentionMs = 48 * 60 * 60 * 1000;
+const automaticBackupFile = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z-auto\.sqlite(?:\.key)?$/;
+
+export function pruneExpiredManuscriptBackups() {
+  const cutoff = new Date(Date.now() - automaticBackupRetentionMs).toISOString();
+  return getDatabase().prepare("DELETE FROM checkpoints WHERE automatic_backup=1 AND julianday(created_at)<julianday(?)")
+    .run(cutoff).changes;
+}
+
+function backupTimestamp(time) {
+  return new Date(time).toISOString().replaceAll(":", "-");
+}
+
+function pruneAutomaticBackups(folder, time) {
+  const cutoff = `${backupTimestamp(time - automaticBackupRetentionMs)}-auto.sqlite`;
+  const expired = fs.readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name < cutoff && automaticBackupFile.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+  // Remove each database before its key so a failed deletion leaves the backup usable.
+  for (const name of expired) fs.rmSync(path.join(folder, name), { force: true });
+}
+
 export async function backupDatabase(label = "auto") {
   const folder = path.join(dataDir, "backups");
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const filename = path.join(
-    folder,
-    new Date().toISOString().replaceAll(":", "-") + "-" + label + ".sqlite",
-  );
+  const time = Date.now();
+  const filename = path.join(folder, `${backupTimestamp(time)}-${label}.sqlite`);
   await backup(getDatabase(), filename);
   fs.chmodSync(filename, 0o600);
   const key = path.join(dataDir, "agent-secret.key");
   if (fs.existsSync(key)) {
     fs.copyFileSync(key, filename + ".key");
     fs.chmodSync(filename + ".key", 0o600);
+  }
+  if (label === "auto") {
+    try {
+      pruneAutomaticBackups(folder, time);
+    } catch (error) {
+      console.error("Backup cleanup failed:", error.message);
+    }
   }
   return filename;
 }

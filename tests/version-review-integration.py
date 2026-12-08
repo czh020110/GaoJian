@@ -97,8 +97,9 @@ for _ in range(80):
     time.sleep(.2)
 assert request('/api/auth/login', {'username': 'admin', 'password': 'admin123'})[0] == 200
 main_before = read()
-workspace = str(uuid.uuid4())
-assert request('/api/workspaces', {'id': workspace, 'name': 'Version review QA'})[0] == 200
+review_workspace = str(uuid.uuid4())
+assert request('/api/workspaces', {'id': review_workspace, 'name': 'Version review QA'})[0] == 200
+workspace = review_workspace
 source = r'''\documentclass{article}
 \title{Snapshot Review}\author{Test Author}
 \begin{document}\maketitle
@@ -125,9 +126,9 @@ tool('apply_patch', patches=[{'block_id': paragraph, 'language': 'zh', 'old_text
 tool('confirm_translation_alignment', block_id=paragraph, expected_revision=read()['revision'])
 done_human = human('signal', 'What is meant by signal?')
 pending = human('old detector', 'Please discuss this wording.')
-tool('resolve_annotation', comment_id=done_human, resolution='The received measurement is meant; no text edit is needed.', expected_revision=read()['revision'])
+tool('resolve_annotation', comment_id=done_human, model_provider='ChatGPT', resolution='The received measurement is meant; no text edit is needed.', expected_revision=read()['revision'])
 done_ai = tool('add_annotation', model_provider='ChatGPT', block_id=paragraph, language='en', quote='measures', body='Check the terminology.', expected_revision=read()['revision'])['comment_id']
-tool('resolve_annotation', comment_id=done_ai, expected_revision=read()['revision'])
+tool('resolve_annotation', comment_id=done_ai, model_provider='ChatGPT', expected_revision=read()['revision'])
 tool('update_annotation', comment_id=pending, resolution='A saved, unfinished answer.', expected_revision=read()['revision'])
 before_a = read()
 a = retain('A - translation')
@@ -148,7 +149,7 @@ tool('apply_patch', patches=[{'block_id': paragraph, 'language': 'en', 'old_text
                             {'block_id': equation, 'language': 'en', 'old_text': 'x^2', 'new_text': 'x^3'}], expected_revision=read()['revision'])
 tool('apply_source_patch', scope='bib', patches=[{'old_text': 'Old source', 'new_text': 'Revised source'}], expected_revision=read()['revision'])
 second_done = human('new encoder', 'Check the new wording.')
-tool('resolve_annotation', comment_id=second_done, resolution='The terminology was checked.', expected_revision=read()['revision'])
+tool('resolve_annotation', comment_id=second_done, model_provider='ChatGPT', resolution='The terminology was checked.', expected_revision=read()['revision'])
 base = request('/api/source')[1].decode()
 draft = base + '\n% Pending source draft\n'
 action('source_draft', sourceScope='full', base=base, draftBase=base, value=draft)
@@ -258,6 +259,40 @@ assert ve['state']['reviewBase']['manuscriptId'] == new_import['state']['manuscr
 assert 'begins' in ve['state']['baseline'][new_block]['en'] and 'starts' in ve['state']['blocks'][new_block]['en']
 assert version(d) == vd
 checks.append('legacy recovery for a new imported paper ignores the automatic backup of the previous paper and preserves manuscript identity')
+
+import_backup = next(item for item in tool('list_versions') if item['label'].startswith('导入前自动备份'))
+manual_named_like_backup = retain('恢复前自动备份 · 手动保留')
+live_before_expiry = read()
+manual_before_expiry = version(manual_named_like_backup)
+expired_ids = [backup['id'], import_backup['id']]
+flags = node('''import {getDatabase} from './server/database.mjs';
+const [workspace,...ids]=process.argv.slice(2);
+const db=getDatabase(), old=new Date(Date.now()-49*3600*1000).toISOString();
+const flag=db.prepare('SELECT automatic_backup FROM checkpoints WHERE workspace_id=? AND id=?');
+const setAge=db.prepare('UPDATE checkpoints SET created_at=? WHERE workspace_id=? AND id=?');
+const flags=ids.map(id=>flag.get(workspace,id).automatic_backup);
+for(const id of ids) setAge.run(old,workspace,id);
+console.log(JSON.stringify(flags)); db.close();''', *expired_ids, manual_named_like_backup)
+assert json.loads(flags) == [1, 1, 0]
+subprocess.run(['docker', 'restart', 'gaojian-review-qa'], check=True, capture_output=True)
+for _ in range(80):
+    try:
+        if request('/healthz')[0] == 200:
+            break
+    except Exception:
+        pass
+    time.sleep(.2)
+code, timeline = request('/api/versions?summary=1')
+assert code == 200, timeline
+remaining = {row['id'] for row in timeline}
+assert not remaining.intersection(expired_ids) and manual_named_like_backup in remaining
+assert any(row['id'] != manual_named_like_backup and row['label'].startswith('恢复前自动备份') for row in timeline)
+for expired in expired_ids:
+    assert request('/api/versions?id=' + expired)[0] == 404
+assert read() == live_before_expiry and version(manual_named_like_backup) == manual_before_expiry
+assert version(d) == vd
+checks.append('startup removes expired restore and import backups, preserves recent backup and same-label manual version, and leaves the working draft unchanged')
+
 workspace = 'main'
 assert read() == main_before
 checks.append('the browser endpoint and MCP share the same review data; history survives restart and remains isolated from the original workspace')

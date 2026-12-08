@@ -12,7 +12,8 @@ export async function GET(req:Request) {
       const id = url.searchParams.get('id')!;
       const state = await readVersion(id,workspaceId);
       if (url.searchParams.get('comparison') === '1') {
-        const version = (await listVersions(workspaceId)).find((item:VersionChoice) => item.id === id) as VersionChoice;
+        const version = (await listVersions(workspaceId)).find((item:VersionChoice) => item.id === id);
+        if (!version) throw new AppError(404, '版本不存在于此工作区');
         return json(savedComparison(version,getSeed(state),state));
       }
       const _manuscript = getSeed(state);

@@ -5,7 +5,7 @@ import next from 'next';
 import {recoverAgentRuns} from './agent-store.mjs';
 import {openAgentStream} from './agent-stream.mjs';
 import {startLoopbackCallback} from './oauth.mjs';
-import {getDatabase,backupDatabase,resolveWorkspaceIdentifier,legacyPaperDir} from './database.mjs';
+import {getDatabase,backupDatabase,pruneExpiredManuscriptBackups,resolveWorkspaceIdentifier,legacyPaperDir} from './database.mjs';
 import {initializeAccount,currentAccount,accountById,accountByName,validateUsername,registerAccount,verifyPassword,hashPassword,createSession,sessionFromRequest,bearerFromRequest,setSessionCookie,createAccessToken,listAccessTokens,updateAccessToken,revokeAccessToken,accessTokenSecret,loginLimit,failedLogin,clearLoginFailures,digest} from './auth.mjs';
 import {sendSkillArchive} from './skill-package.mjs';
 import {handleMcpOAuth} from './mcp-oauth.mjs';
@@ -222,7 +222,15 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){console.error('Request failed:',e.name);if(!res.headersSent)json(res,e.status||500,{error:e.status?e.message:'服务器暂时无法处理请求'});else res.end();}
 });
 server.requestTimeout=60000;server.headersTimeout=15000;
+function cleanManuscriptBackups(){
+  try {pruneExpiredManuscriptBackups();}
+  catch(error){console.error('Manuscript backup cleanup failed:',error.message);}
+}
+cleanManuscriptBackups();
 server.listen(port,process.env.LISTEN_HOST||'0.0.0.0',()=>console.log('Gaojian listening on port '+port));
 const stopMemoryWorker=startMemoryWorker();
-const timer=setInterval(()=>backupDatabase().catch(e=>console.error('Backup failed:',e.message)),6*3600*1000);timer.unref();
+const timer=setInterval(()=>{
+  cleanManuscriptBackups();
+  return backupDatabase().catch(e=>console.error('Backup failed:',e.message));
+},6*3600*1000);timer.unref();
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{clearInterval(timer);stopMemoryWorker();oauthCallbackServer.close();server.close(()=>{getDatabase().close();process.exit(0);});setTimeout(()=>process.exit(1),10000).unref();});

@@ -283,7 +283,7 @@ const toolDefinitions = [
   {
     name: "list_versions",
     description:
-      "List available retained versions, including snapshots from previously imported papers.",
+      "List available retained versions, including snapshots from previously imported papers. Automatic recovery snapshots made before a restore or import are kept for 48 hours.",
     inputSchema: object({}),
   },
   {
@@ -299,7 +299,7 @@ const toolDefinitions = [
   {
     name: "restore_version",
     description:
-      "Restore a version only when explicitly requested. Automatically backs up the current draft first.",
+      "Restore a version only when explicitly requested. First makes an automatic backup of the current draft that is kept for 48 hours.",
     inputSchema: object({ version_id: string, expected_revision: revision }, [
       "version_id",
       "expected_revision",

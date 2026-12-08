@@ -6,7 +6,7 @@ import { zipSync } from 'fflate';
 
 const root=fileURLToPath(new URL('../skills/gaojian/',import.meta.url));
 const standardFiles=['SKILL.md','agents/openai.yaml','references/workflows.md','references/tools.md','references/memory.md','references/memory-rules.md','scripts/gaojian.py'];
-export const skillVersion='1.6.1';
+export const skillVersion='1.6.2';
 
 // Only these standard, paper-independent files enter the package. Never include
 // the source tree's local credential/state files, manuscript data or dotfiles.

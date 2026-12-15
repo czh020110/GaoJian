@@ -201,7 +201,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(pathname.startsWith('/api/')&&!pathname.startsWith('/api/workspaces')&&pathname!=='/api/agent/oauth/callback'){
    const workspaceId=new URL(req.url,'http://localhost').searchParams.get('workspace')||'main';
-   const access=requireWorkspace(session.userId,workspaceId);
+   const access=requireWorkspace(session.userId,workspaceId,pathname.startsWith('/api/agent/')?'agent':'read');
    if((pathname==='/api/import'||pathname==='/api/files')&&!['GET','HEAD'].includes(req.method)){
     if(!access.canManageFiles||(pathname==='/api/import'&&!access.canEdit))return json(res,403,{error:'当前工作区权限不允许此操作'});
    }

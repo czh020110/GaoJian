@@ -9,6 +9,7 @@ import { getSeed, getWorkspace, importManuscript, AppError } from "../../../lib/
 import { json, errorResponse, checkOrigin } from "../../../lib/http";
 import { sessionFromRequest } from "../../../server/auth.mjs";
 import { requireAction, requireWorkspace } from "../../../server/collaboration.mjs";
+import { visibleDocument } from "../../../lib/workspace-visibility";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
@@ -125,7 +126,8 @@ export async function POST(req: Request) {
       { mode: 0o600 },
     );
     const doc = await importManuscript(paper, revision, workspaceId, { userId: session.userId, username: session.username, origin: "human" });
-    return json({ ...doc, seed: getSeed(doc.state) });
+    folder = "";
+    return json({ ...visibleDocument(doc, workspaceId, requireWorkspace(session.userId, workspaceId)), seed: getSeed(doc.state) });
   } catch (error) {
     if (folder) {
       await fs.rm(folder, { recursive: true, force: true });

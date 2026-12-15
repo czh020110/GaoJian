@@ -5,7 +5,7 @@ import {UserRound,LogOut,KeyRound,Check,LoaderCircle,Upload} from "lucide-react"
 import McpSettings from "./mcp-settings";
 import Modal from "./modal";
 import {UserAvatar, type Participant} from "./identity";
-export default function Account({flush,workspaceId,user,onProfileChange}:{flush:()=>Promise<boolean>;workspaceId:string;user:Participant;onProfileChange?:()=>void}){
+export default function Account({flush,workspaceId,user,canUseAgent,onProfileChange}:{flush:()=>Promise<boolean>;workspaceId:string;user:Participant;canUseAgent:boolean;onProfileChange?:()=>void}){
  const [open,setOpen]=useState(false),[profile,setProfile]=useState<Participant>(user),[username,setUsername]=useState(user.username),[currentPassword,setCurrent]=useState(""),[newPassword,setNew]=useState(""),[again,setAgain]=useState(""),[error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  const input=useRef<HTMLInputElement>(null);
  async function refresh(){const response=await fetch("/api/auth/session"),account=await response.json();if(!response.ok)throw new Error(account.error||"账户信息读取失败");setProfile(account);setUsername(account.username||"");}
@@ -55,10 +55,10 @@ export default function Account({flush,workspaceId,user,onProfileChange}:{flush:
        </button>
       </div>
      </form>
-     <details className="account-tokens">
+     {canUseAgent && <details className="account-tokens">
       <summary><KeyRound size={14} strokeWidth={1.75} /> MCP 服务</summary>
       <McpSettings workspaceId={workspaceId} />
-     </details>
+     </details>}
      {error && <p role="alert" className="account-error">{error}</p>}
      {message && <p role="status" className="account-success">{message}</p>}
      <footer className="account-footer">

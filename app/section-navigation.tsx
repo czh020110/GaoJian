@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { createPortal } from "react-dom";
 import { visibleSectionStatuses, visibleSectionStatusTypes, type OutlineEntry, type SectionStatus } from "../lib/section-navigation";
 
-export function SectionStatusLegend({ showComments }: { showComments: boolean }) {
+export function SectionStatusLegend({ showComments, showAi }: { showComments: boolean; showAi?: boolean }) {
   return <ul className="section-status-legend" role="list" aria-label="目录圆点图例">
-    {visibleSectionStatusTypes(showComments).map(item => <li key={item.key} title={item.label}>
+    {visibleSectionStatusTypes(showComments, showAi).map(item => <li key={item.key} title={item.label}>
       <i className={"chapter-status-dot status-" + item.key} aria-hidden="true" />
       {item.legendLabel}
     </li>)}

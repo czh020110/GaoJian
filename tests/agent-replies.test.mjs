@@ -5,6 +5,8 @@ import path from 'node:path';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'gaojian-replies-'));
 const {getDatabase}=await import('../server/database.mjs');
 const {createAgentSession,addMessage,updateMessage,sessions}=await import('../server/agent-store.mjs');
+getDatabase().exec(`INSERT INTO workspaces(id,name,created_at) VALUES('other','Other','2026-01-01');
+  INSERT INTO workspace_members(workspace_id,user_id,created_at,can_use_agent) VALUES('main','2','2026-01-01',1);`);
 const first=createAgentSession('initial','main','','1');
 const otherUser=createAgentSession('initial','main','','2');
 const otherWorkspace=createAgentSession('initial','other','','1');

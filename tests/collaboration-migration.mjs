@@ -13,6 +13,8 @@ try{
  CREATE TABLE workspaces(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_at TEXT NOT NULL,original_manuscript_id TEXT);
  CREATE TABLE annotation_model_overrides(workspace_id TEXT NOT NULL,comment_id TEXT NOT NULL,model_provider TEXT NOT NULL,changed_by TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(workspace_id,comment_id));
  CREATE TABLE documents(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,payload TEXT NOT NULL,last_operation TEXT NOT NULL,updated_at TEXT NOT NULL);
+ CREATE TABLE checkpoints(id TEXT PRIMARY KEY,label TEXT NOT NULL,payload TEXT NOT NULL,created_at TEXT NOT NULL,actor TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT 'main');
+ CREATE TABLE activity(id TEXT PRIMARY KEY,kind TEXT NOT NULL,detail TEXT NOT NULL,created_at TEXT NOT NULL,actor TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT 'main');
  CREATE TABLE agent_settings(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
  CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,title TEXT NOT NULL,manuscript_id TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,run_id TEXT,run_started_at TEXT,workspace_id TEXT NOT NULL DEFAULT 'main',model TEXT NOT NULL DEFAULT '',title_source TEXT NOT NULL DEFAULT 'fallback',deleted_at TEXT);
  PRAGMA user_version=3;`);
@@ -29,7 +31,8 @@ try{
  const before=Object.fromEntries(tables.map(table=>[table,db.prepare('SELECT * FROM '+table).all()]));db.close();
  const {getDatabase}=await import('../server/database.mjs');const upgraded=getDatabase();
  for(const table of tables)assert.deepEqual(upgraded.prepare('SELECT * FROM '+table).all(),before[table],table);
- assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,12);
+ assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,18);
+ assert.equal(upgraded.prepare("SELECT annotation_view FROM agent_sessions WHERE id='owner-session'").get().annotation_view,3);
  assert.deepEqual({...upgraded.prepare('SELECT * FROM annotation_model_overrides').get()},{workspace_id:'main',comment_id:'legacy-note',target:'creator',event_at:'',model_provider:'Gemini',changed_by:'1',updated_at:'2026-11-12'});
  assert.equal(upgraded.prepare("SELECT name FROM sqlite_master WHERE name='annotation_model_overrides_previous'").get(),undefined);
  assert.deepEqual({...upgraded.prepare('SELECT id,title,manuscript_id,created_at,updated_at,user_id FROM agent_sessions WHERE id=?').get('owner-session')},{id:'owner-session',title:'Legacy session',manuscript_id:'initial',created_at:'2026-01-01',updated_at:'2026-01-01',user_id:'1'});

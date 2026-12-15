@@ -356,6 +356,25 @@ export function getDatabase() {
       throw error;
     }
   }
+  if (db.prepare("PRAGMA user_version").get().user_version < 18) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (db.prepare("PRAGMA user_version").get().user_version < 18) {
+        for (const table of ["workspace_members", "workspace_invites"]) {
+          db.exec(`ALTER TABLE ${table} ADD COLUMN can_view_earlier_annotations INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE ${table} ADD COLUMN can_use_agent INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE ${table} ADD COLUMN can_view_ai_contributions INTEGER NOT NULL DEFAULT 0;`);
+        }
+        // Existing conversations could have read every annotation in the workspace.
+        db.exec("ALTER TABLE agent_sessions ADD COLUMN annotation_view INTEGER NOT NULL DEFAULT 3; PRAGMA user_version=18;");
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      db.close();
+      throw error;
+    }
+  }
   fs.chmodSync(path.join(dataDir, "pimaf.sqlite"), 0o600);
   globalThis.__piMafDatabase = db;
   return db;

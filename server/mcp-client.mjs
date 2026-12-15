@@ -2,8 +2,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { issueInternalMcpToken } from './auth.mjs';
 
-export async function connectManuscriptMcp(workspaceId, manuscriptId, signal, userId = '1', provider = '') {
-  const credential = issueInternalMcpToken(workspaceId, manuscriptId, userId, provider);
+export async function connectManuscriptMcp(workspaceId, manuscriptId, signal, userId = '1', provider = '', annotationView = 3) {
+  const credential = issueInternalMcpToken(workspaceId, manuscriptId, userId, provider, annotationView);
   const client = new Client({ name: 'gaojian-agent', version: '3.0.0' });
   const transport = new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + (process.env.PORT || 3000) + '/mcp?workspace=' + encodeURIComponent(workspaceId)), {
     requestInit: { headers: { Authorization: 'Bearer ' + credential.token } },

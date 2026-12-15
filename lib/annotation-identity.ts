@@ -19,7 +19,7 @@ export function annotationCreator(comment: Comment): AnnotationIdentity {
 
 export function annotationHandler(comment: Comment): AnnotationIdentity | undefined {
   if (!comment.resolvedAt) return undefined;
-  return comment.resolvedByIdentity || legacyIdentity(comment.resolvedBy || "Unknown");
+  return comment.resolvedByIdentity || (comment.resolvedBy ? legacyIdentity(comment.resolvedBy) : undefined);
 }
 
 export function annotationModelIdentity(comment: Comment, target: AnnotationModelTarget) {

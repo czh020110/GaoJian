@@ -88,6 +88,7 @@ export type DocState = {
   blocks: Record<string, Content>;
   baseline: Record<string, Content>;
   comments: Comment[];
+  humanAttributionOnly?: true;
   checkpoint: { id: string; label: string; createdAt: string };
   recentOps: string[];
   sourceManuscript?: Manuscript;
@@ -112,7 +113,7 @@ export type SourceDraft = { scope: SourceScope; chapter?: string; base: string; 
 export type SourceRange = { start: number; end: number };
 // Offsets refer to the current English LaTeX. A widened range needs manual review.
 export type SourceConflict = SourceRange & { id: string; base: string; incoming: string; manual?: boolean };
-export type Envelope = { revision: number; state: DocState; updatedAt: string; seed?: Manuscript & { formatVersion: number } };
+export type Envelope = { revision: number; state: DocState; updatedAt: string; seed?: Manuscript & { formatVersion: number }; visibilityKey?: string };
 export type AnnotationReplyReceipt = { revision: number; updatedAt: string; commentId: string; reply: AnnotationReply };
 export type AnnotationVisibilityReceipt = Pick<Envelope, "revision" | "updatedAt"> & {
   comment: Pick<Comment, "id" | "updatedAt" | "deletedAt" | "deletedBy">;

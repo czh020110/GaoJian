@@ -57,6 +57,7 @@ export default function ParagraphHistory({ url, displayNumber, onClose }: {
                     <div className="rich-content type-paragraph" lang={lang === "en" ? "en" : "zh-CN"}
                       dangerouslySetInnerHTML={{ __html: renderRevision(content[lang], baseline[lang], "paragraph", context, undefined, true, {
                         base: baseline.changeTracking?.[lang], current: content.changeTracking?.[lang], updatedAt: content.updatedAt,
+                        humanAttributionOnly: context.humanAttributionOnly,
                       }) }} />
                   </div>)}
                 </div>

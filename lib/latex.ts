@@ -2,7 +2,9 @@ import katex from 'katex';
 import {diffArrays} from 'diff';
 import {changeAuthors,uniqueChangeAuthors} from './change-authors.mjs';
 import type {ChangeTracking,ChangeAuthor,SourceRange} from './types';
-export type DiffTracking={base?:ChangeTracking;current?:ChangeTracking;updatedAt?:string};
+export type DiffTracking={base?:ChangeTracking;current?:ChangeTracking;updatedAt?:string;humanAttributionOnly?:true};
+const trackedAuthors = (tracking: DiffTracking | undefined, kind: 'add' | 'delete', start: number, end: number) =>
+  changeAuthors(tracking?.base, tracking?.current, kind, start, end, !tracking?.humanAttributionOnly);
 const attribution=(authors:ChangeAuthor[],tracking?:DiffTracking)=>` data-edit-authors="${esc(JSON.stringify(authors))}"${tracking?.updatedAt?` data-edit-updated-at="${esc(tracking.updatedAt)}"`:''}`;
 export const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export type RenderContext={
@@ -13,6 +15,7 @@ export type RenderContext={
   assetId?:string;
   assetEndpoint?:string;
   assetFiles?:string[];
+  humanAttributionOnly?:true;
 };
 export function baselineRenderContext(ctx: RenderContext): RenderContext {
   return ctx.baselineCitations ? { ...ctx, ...ctx.baselineCitations } : ctx;
@@ -349,12 +352,12 @@ function countTextBreakdown(before:string,after:string,tracking?:DiffTracking,ba
   if(part.removed){
    inChange=true;
    const span=rawSpanFromMap(tLeft,left.starts,left.ends,lTok,lTok+part.value.length,baseOffset,lChar,lChar+len);
-   if(span)pendingDel.push(...changeAuthors(tracking?.base,tracking?.current,'delete',span.start,span.end));
+   if(span)pendingDel.push(...trackedAuthors(tracking,'delete',span.start,span.end));
    lTok+=part.value.length;lChar+=len;
   }else if(part.added){
    inChange=true;
    const span=rawSpanFromMap(tRight,right.starts,right.ends,rTok,rTok+part.value.length,valueOffset,rChar,rChar+len);
-   if(span)pendingAdd.push(...changeAuthors(tracking?.base,tracking?.current,'add',span.start,span.end));
+   if(span)pendingAdd.push(...trackedAuthors(tracking,'add',span.start,span.end));
    rTok+=part.value.length;rChar+=len;
   }else{
    flush();
@@ -370,7 +373,7 @@ function mergeBreakdowns(list:RevisionChangeBreakdown[]):RevisionChangeBreakdown
  return {total,human,ai,authors:uniqueChangeAuthors(authors)};
 }
 function spanAuthors(tracking:DiffTracking|undefined,kind:'add'|'delete',start:number,end:number):RevisionChangeBreakdown{
- const authors=changeAuthors(tracking?.base,tracking?.current,kind,start,end);
+ const authors=trackedAuthors(tracking,kind,start,end);
  return {total:1,human:authors.some(a=>!a.provider)?1:0,ai:authors.some(a=>Boolean(a.provider))?1:0,authors};
 }
 
@@ -420,7 +423,7 @@ export function revisionChangeBreakdown(base:string,value:string,type:string,tra
       const extraNew=newRows.slice(paired),extraOld=oldRows.slice(paired);
       const ns=extraNew[0]?.[0]?.start??0,ne=extraNew.at(-1)?.at(-1)?.end??value.length;
       const os=extraOld[0]?.[0]?.start??0,oe=extraOld.at(-1)?.at(-1)?.end??base.length;
-      const authors=uniqueChangeAuthors([...(extraNew.length?changeAuthors(tracking?.base,tracking?.current,'add',ns,ne):[]),...(extraOld.length?changeAuthors(tracking?.base,tracking?.current,'delete',os,oe):[])]);
+      const authors=uniqueChangeAuthors([...(extraNew.length?trackedAuthors(tracking,'add',ns,ne):[]),...(extraOld.length?trackedAuthors(tracking,'delete',os,oe):[])]);
       items.push({total:1,human:authors.some(a=>!a.provider)?1:0,ai:authors.some(a=>Boolean(a.provider))?1:0,authors});
      }
     };
@@ -441,7 +444,7 @@ export function revisionChangeBreakdown(base:string,value:string,type:string,tra
    for(const part of diffArrays(baseParts.images,valParts.images)){
     if(part.added||part.removed){
      if(!inChange){
-      const authors=uniqueChangeAuthors([...(part.added?changeAuthors(tracking?.base,tracking?.current,'add',0,value.length):[]),...(part.removed?changeAuthors(tracking?.base,tracking?.current,'delete',0,base.length):[])]);
+      const authors=uniqueChangeAuthors([...(part.added?trackedAuthors(tracking,'add',0,value.length):[]),...(part.removed?trackedAuthors(tracking,'delete',0,base.length):[])]);
       items.push({total:1,human:authors.some(a=>!a.provider)?1:0,ai:authors.some(a=>Boolean(a.provider))?1:0,authors});
      }
      inChange=true;
@@ -458,7 +461,7 @@ export function revisionChangeBreakdown(base:string,value:string,type:string,tra
  return countTextBreakdown(base,value,tracking,0,0,true);
 }
 export function revisionChangeCount(base:string,value:string,type:string):number{return revisionChangeBreakdown(base,value,type).total;}
-function diffAttribution(base:string,value:string,tracking?:DiffTracking){let old=0,current=0;const added:ChangeAuthor[]=[],deleted:ChangeAuthor[]=[];for(const part of diffArrays(diffTokens(base),diffTokens(value))){const size=part.value.join('').length;if(part.added){added.push(...changeAuthors(tracking?.base,tracking?.current,'add',current,current+size));current+=size;}else if(part.removed){deleted.push(...changeAuthors(tracking?.base,tracking?.current,'delete',old,old+size));old+=size;}else{old+=size;current+=size;}}return {added:uniqueChangeAuthors(added),deleted:uniqueChangeAuthors(deleted)};}
+function diffAttribution(base:string,value:string,tracking?:DiffTracking){let old=0,current=0;const added:ChangeAuthor[]=[],deleted:ChangeAuthor[]=[];for(const part of diffArrays(diffTokens(base),diffTokens(value))){const size=part.value.join('').length;if(part.added){added.push(...trackedAuthors(tracking,'add',current,current+size));current+=size;}else if(part.removed){deleted.push(...trackedAuthors(tracking,'delete',old,old+size));old+=size;}else{old+=size;current+=size;}}return {added:uniqueChangeAuthors(added),deleted:uniqueChangeAuthors(deleted)};}
 export function renderDiff(base:string,value:string,ctx:RenderContext,tracking?:DiffTracking,baseOffset=0,valueOffset=0,conflicts?:readonly SourceRange[]){
  let old=baseOffset,current=valueOffset;
  const before = baselineRenderContext(ctx);
@@ -467,7 +470,7 @@ export function renderDiff(base:string,value:string,ctx:RenderContext,tracking?:
   const groups:{raw:string;authors:ChangeAuthor[];key:string;start:number}[]=[];
   for(const raw of part.value){
    const start=part.added?current:old,end=start+raw.length;
-   const authors=changeAuthors(tracking?.base,tracking?.current,part.added?'add':'delete',start,end),key=JSON.stringify(authors),last=groups.at(-1);
+   const authors=trackedAuthors(tracking,part.added?'add':'delete',start,end),key=JSON.stringify(authors),last=groups.at(-1);
    if(last?.key===key)last.raw+=raw;else groups.push({raw,authors,key,start});
    if(part.added)current=end;else old=end;
   }

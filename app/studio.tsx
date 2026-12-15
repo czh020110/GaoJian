@@ -74,7 +74,7 @@ import { useAnnotationReads } from "./use-annotation-reads";
 import { isLiveAnnotation } from "../lib/annotation-reads";
 import "./annotation-reads.css";
 import { submitOnEnter } from "./submit-on-enter";
-import { DEFAULT_WORKSPACE, workspacePath, type Workspace, type WorkspaceUser, type WorkspaceAccess } from "../lib/workspaces";
+import { DEFAULT_WORKSPACE, workspacePath, workspaceVisibilityKey, type Workspace, type WorkspaceUser, type WorkspaceAccess } from "../lib/workspaces";
 import { baselineCitations, currentCitations, manuscriptSource, metadata, chapterSource, currentChapters, currentReferences, documentLabels, maskComments, isReadingBlock } from "../lib/manuscript";
 import { baselineRenderContext, renderBlock, inline, searchRegex, searchableText } from "../lib/latex";
 import { highlightSearchMatches, locateSearchText } from "../lib/search-dom";
@@ -135,11 +135,16 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
 }) {
   const preferencesKey = user.id === "1" ? (workspace.id === DEFAULT_WORKSPACE ? "pi-maf-preferences" : "gaojian-preferences-" + workspace.id) : "gaojian-preferences-" + user.id + "-" + workspace.id;
   const api = (path: string) => workspacePath(path, workspace.id);
-  const doc = useDocument(workspace.id, user.id, user.username),
+  const initialView = workspaceVisibilityKey(workspace.access);
+  const doc = useDocument(workspace.id, user.id, user.username, initialView),
     { data, seed, status, error, conflict } = doc;
   const state = data?.state;
   const [people, setPeople] = useState<Participant[]>([]);
-  const [access, setAccess] = useState<WorkspaceAccess>(workspace.access || {owner:false,ownerId:"",canRead:false,canComment:false,canEdit:false,canManageFiles:false});
+  const [access, setAccess] = useState<WorkspaceAccess>(workspace.access || {
+    owner:false,ownerId:"",canRead:false,canComment:false,canEdit:false,canManageFiles:false,
+    canViewEarlierAnnotations:false,canUseAgent:false,canViewAiContributions:false,canViewMemory:false,joinedAt:null,
+  });
+  const visibilityKey = data?.visibilityKey ?? initialView;
   async function loadPeople() {
     const response = await fetch(api("/api/participants"), {cache:"no-store"});
     if (response.status === 403) { location.assign("/"); return; }
@@ -383,15 +388,19 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
     fetch(api("/api/versions?summary=1"), { signal: controller.signal })
         .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
         .then((v) => {
-          if (Array.isArray(v)) setVersions(v);
+          if (!controller.signal.aborted && Array.isArray(v)) setVersions(v);
         })
         .catch(() => { if (!controller.signal.aborted) setToast("版本列表加载失败"); });
     return () => controller.abort();
-  }, [panel, state?.checkpoint.id, state?.manuscriptId, workspace.id]);
-  useEffect(() => {
-    previewAbortRef.current?.abort();
-    previewAbortRef.current = null;
-  }, [workspace.id]);
+  }, [panel, state?.checkpoint.id, state?.manuscriptId, workspace.id, visibilityKey]);
+  useLayoutEffect(() => {
+    closeVersionPreview();
+    versionCacheRef.current.clear();
+    setVersions([]);
+    setAnnotationFocus(null);
+    setParagraphHistory(null);
+  }, [visibilityKey]);
+  useEffect(() => () => previewAbortRef.current?.abort(), []);
   useEffect(() => {
     if (!ready) return;
     if (prefs.comparisonId === "LAST") { setComparison(null); setComparing(false); return; }
@@ -414,7 +423,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
       setToast("对照版本读取失败，已切换到 LAST");
     }).finally(() => { if (!controller.signal.aborted) setComparing(false); });
     return () => controller.abort();
-  }, [ready, prefs.comparisonId, workspace.id]);
+  }, [ready, prefs.comparisonId, workspace.id, visibilityKey]);
   useEffect(() => {
     if (prefs.comments) return;
     setPanel(previous => previous === "comments" ? null : previous);
@@ -525,6 +534,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
         assetId: paper.assetId,
         assetEndpoint: api("/api/files?figure=1&version=" + encodeURIComponent(previewVersion.id)),
         assetFiles: Object.keys(previewVersion.state.projectFiles || {}),
+        humanAttributionOnly: previewVersion.state.humanAttributionOnly,
       } : ctx;
     },
     [previewVersion, seed, ctx],
@@ -1232,9 +1242,9 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
           </button>
         </div>
         <div className="sidebar-actions">
-          <WorkspaceMemory key={workspace.id} workspaceId={workspace.id} workspaceName={workspace.name}/>
+          {access.canViewMemory && <WorkspaceMemory key={workspace.id} workspaceId={workspace.id} workspaceName={workspace.name}/>}
           <AppearanceSettings workspaceId={workspace.id} userId={user.id} />
-          <Account flush={doc.flush} workspaceId={workspace.id} user={people.find(person=>person.id===user.id)||user} onProfileChange={()=>void loadPeople()} />
+          <Account flush={doc.flush} workspaceId={workspace.id} user={people.find(person=>person.id===user.id)||user} canUseAgent={access.canUseAgent} onProfileChange={()=>void loadPeople()} />
         </div>
       </aside>
       <main className={"main" + (outline.length > 1 ? " has-section-navigation" : "")} inert={mobileSidebarOpen}>
@@ -1363,7 +1373,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
                   <span className="lang-tag">中</span>
                   <strong>中文对照</strong>
                   <small>{untranslated.length && untranslated.length === blocks.filter((b) => isReadingBlock(b, state?.blocks[b.id]) && !["title", "author"].includes(b.type)).length
-                    ? "尚无译文，可通过 Agent 翻译"
+                    ? (access.canUseAgent ? "尚无译文，可通过 Agent 翻译" : "尚无译文")
                     : "中文修改后需核对英文"}</small>
                 </div>
               </div>
@@ -1426,7 +1436,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
                             value={content[lang]}
                             base={row.baseline[lang]}
                             annotationBase={row.annotationBase[lang]}
-                            tracking={{base:row.baseline.changeTracking?.[lang],current:content.changeTracking?.[lang],updatedAt:content.updatedAt}}
+                            tracking={{base:row.baseline.changeTracking?.[lang],current:content.changeTracking?.[lang],updatedAt:content.updatedAt,humanAttributionOnly:state?.humanAttributionOnly}}
                             ctx={rowContext}
                             showDiff={showDiff}
                             showComments={prefs.comments}
@@ -1518,10 +1528,10 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
             <span className="legend-delete">删除</span>
             {prefs.comments && <span className="legend-comment">批注</span>}
             {hasPaper && <>
-              <SectionStatusLegend showComments={prefs.comments} />
+              <SectionStatusLegend showComments={prefs.comments} showAi={!state?.humanAttributionOnly} />
               <details className="statusbar-legend-menu">
                 <summary>目录图例</summary>
-                <SectionStatusLegend showComments={prefs.comments} />
+                <SectionStatusLegend showComments={prefs.comments} showAi={!state?.humanAttributionOnly} />
               </details>
             </>}
             <button
@@ -2364,7 +2374,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
             读取原文标题、作者、摘要和目录。
             {hasPaper && "当前工作稿会先保留为可恢复的版本。"}
           </p>
-          <p>本地子文件会合并到英文主稿。新论文的中文对照可由 Agent 翻译。</p>
+          <p>本地子文件会合并到英文主稿。{access.canUseAgent && "新论文的中文对照可由 Agent 翻译。"}</p>
           {importCandidates.length > 0 && (
             <label className="field-label">
               主文件
@@ -2443,8 +2453,8 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
           </div>
         </Modal>
       )}
-      <ChangeTooltip workspaceId={workspace.id} participants={people}/>
-      <AgentPanel key={user.id+":"+workspace.id} workspaceId={workspace.id} userId={user.id} flush={doc.settle} onUpdated={doc.refresh} />
+      <ChangeTooltip key={visibilityKey} workspaceId={workspace.id} participants={people}/>
+      {access.canUseAgent && <AgentPanel key={visibilityKey} workspaceId={workspace.id} userId={user.id} flush={doc.settle} onUpdated={doc.refresh} />}
       {toast && (
         <div className="toast" key={toast} role="status">
           <Check size={15} strokeWidth={1.85} />

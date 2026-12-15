@@ -17,8 +17,9 @@ export type SectionStatus = Record<typeof sectionStatusTypes[number]["key"], num
 const nonCommentStatusTypes = sectionStatusTypes.filter(item => !["human", "ai", "resolved"].includes(item.key));
 const emptyStatus = (): SectionStatus => ({ human: 0, ai: 0, resolved: 0, modified: 0, untranslated: 0, misaligned: 0 });
 
-export function visibleSectionStatusTypes(showComments: boolean) {
-  return showComments ? sectionStatusTypes : nonCommentStatusTypes;
+export function visibleSectionStatusTypes(showComments: boolean, showAi = true) {
+  if (!showComments) return nonCommentStatusTypes;
+  return showAi ? sectionStatusTypes : sectionStatusTypes.filter(item => item.key !== "ai");
 }
 
 export function visibleSectionStatuses(status: SectionStatus | undefined, showComments: boolean) {

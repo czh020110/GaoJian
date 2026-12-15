@@ -12,7 +12,8 @@ import { applyProjectFileAction, ProjectFileError } from "./project-files";
 import { database } from "./sqlite";
 import { getDatabase, legacySeedPath } from "../server/database.mjs";
 import { workspaceAccess, requireWorkspace, requireAction } from "../server/collaboration.mjs";
-import { DEFAULT_WORKSPACE, type Workspace } from "./workspaces";
+import { DEFAULT_WORKSPACE, type Workspace, type WorkspaceAccess } from "./workspaces";
+import { canViewVersionAnnotations, humanContent, isAiActor, visibleActor, visibleAnnotations, visibleState } from "./workspace-visibility";
 import { currentCitations, currentReferences, enrichManuscript, manuscriptSource, metadata, SOURCE_INDEX_VERSION, type Manuscript } from "./manuscript";
 import { isAiProvider } from "./ai-provider";
 import { trackChanges, trackSourceDraft } from "./change-tracking";
@@ -48,6 +49,15 @@ function requireAnnotationModelAccess(comment: Comment | undefined, target: Anno
   const subject = comment && annotationModelIdentity(comment, target);
   if (!subject || subject.origin !== "ai") throw new AppError(404, target === "completion" ? "未找到 AI 处理署名" : "未找到 AI 批注");
   if (!owner && subject.userId !== userId) throw new AppError(403, "只有 AI 所属用户或工作区所有者可以修改供应商名称");
+}
+
+function requireVisibleAnnotation(action: Action, comments: Comment[], workspaceId: string, access: WorkspaceAccess) {
+  if (!action.commentId) return;
+  const comment = comments.find(item => item.id === action.commentId);
+  if (!comment || !visibleAnnotations([comment], workspaceId, access).length)
+    throw new AppError(404, "未找到批注");
+  if (action.kind === "annotation_model" && !access.canViewAiContributions)
+    throw new AppError(404, "未找到 AI 署名");
 }
 
 export function getWorkspace(id = DEFAULT_WORKSPACE): Workspace & { originalManuscriptId: string | null } {
@@ -668,6 +678,8 @@ export async function mutate(
       throw new AppError(409, "文稿已更新，请重新读取后操作", {
         revision: current.revision,
       });
+    if (identity && action.commentId)
+      requireVisibleAnnotation(action, current.state.comments, workspaceId, requireWorkspace(identity.userId, workspaceId));
     let changed;
     if (action.kind === "restore") {
       if (action.expectedRevision === undefined)
@@ -778,6 +790,8 @@ export async function mutate(
         .bind(workspaceId,action.commentId,target,eventAt,action.modelProvider,identity.userId,stamp,workspaceId,revision,action.id));
     }
     const results = await DB().batch(queries, identity ? () => {
+      if (action.commentId)
+        requireVisibleAnnotation(action, current.state.comments, workspaceId, requireWorkspace(identity.userId, workspaceId));
       if (["comment", "annotation", "resolve", "annotation_delete", "annotation_restore", "annotation_model"].includes(action.kind)) {
         const access = requireAction(identity.userId, workspaceId, { kind: "comment" });
         if (action.kind === "annotation_model") {
@@ -859,12 +873,15 @@ function originalState(workspaceId: string) {
   return original;
 }
 
-export async function listVersions(workspaceId = DEFAULT_WORKSPACE) {
+export async function listVersions(workspaceId = DEFAULT_WORKSPACE, access?: WorkspaceAccess) {
   const workspace = getWorkspace(workspaceId);
   const result = await DB()
     .prepare("SELECT id,label,created_at AS createdAt,actor FROM checkpoints WHERE workspace_id=? ORDER BY created_at DESC")
     .bind(workspaceId).all();
-  const numbered = result.results.map((version: any) => ({ ...version, number: versionNumber(workspaceId, version.id) }));
+  const numbered = result.results.map((version: any) => ({
+    ...version, number: versionNumber(workspaceId, version.id),
+    actor: access?.canViewAiContributions === false ? visibleActor(version.actor) : version.actor,
+  }));
   if (!workspace.originalManuscriptId) return numbered;
   const original = originalState(workspaceId);
   const paper = getSeed(original);
@@ -881,7 +898,7 @@ function paragraphSnapshotBlocks(path: "$.blocks" | "$.baseline", each: "jsonb_e
     ) END) FROM ${each}(data,'${path}'))`;
 }
 
-export async function listParagraphHistory(workspaceId: string, manuscriptId: string, blockId: string, signal?: AbortSignal): Promise<ParagraphRevision[]> {
+export async function listParagraphHistory(workspaceId: string, manuscriptId: string, blockId: string, access: WorkspaceAccess, signal?: AbortSignal): Promise<ParagraphRevision[]> {
   const workspace = getWorkspace(workspaceId);
   const original = getSeed({ workspaceId, manuscriptId } as DocState);
   const findParagraph = (paper: Manuscript) => paper.blocks.find(block => block.id === blockId && block.type === "paragraph");
@@ -930,8 +947,9 @@ export async function listParagraphHistory(workspaceId: string, manuscriptId: st
     const paper = getSeed(state);
     recoverParagraphPartitions(paper, state);
     const block = findParagraph(paper);
-    const content = block ? state.blocks[blockId] || { ...empty, en: block.en, zh: block.zh || "" }
+    const recorded = block ? state.blocks[blockId] || { ...empty, en: block.en, zh: block.zh || "" }
       : { ...empty, changeTracking: row.deletionTracking ? JSON.parse(row.deletionTracking) : undefined };
+    const content = access.canViewAiContributions ? recorded : humanContent(recorded);
     const comparedBlock = block || previous.block;
     const number = versionNumber(workspaceId, id) ?? undefined;
     if (comparedBlock && isComparisonChanged({ block: comparedBlock, content, baseline: previous.content })) {
@@ -943,6 +961,7 @@ export async function listParagraphHistory(workspaceId: string, manuscriptId: st
         context: {
           cites: currentCitations(paper, state), refs: currentReferences(paper, state),
           baselineCitations: { cites: currentCitations(previous.paper, previous.state) },
+          humanAttributionOnly: access.canViewAiContributions ? undefined : true,
         },
       });
     }
@@ -996,11 +1015,13 @@ export async function renameVersion(
   return { id: versionId, label, previousLabel: current.label };
 }
 
-export async function listVersionSummaries(workspaceId = DEFAULT_WORKSPACE) {
-  const versions = await listVersions(workspaceId);
+export async function listVersionSummaries(workspaceId = DEFAULT_WORKSPACE, access?: WorkspaceAccess) {
+  const versions = await listVersions(workspaceId, access);
+  // The shared cache contains complete attribution and is only safe for unrestricted readers.
+  const fullVisibility = !access || (access.canViewEarlierAnnotations && access.canViewAiContributions);
   const db = getDatabase();
   const overrideStamp = (db.prepare("SELECT COALESCE(MAX(updated_at),'') AS stamp FROM annotation_model_overrides WHERE workspace_id=?").get(workspaceId) as { stamp?: string } | undefined)?.stamp || "";
-  const cachedRows = db.prepare("SELECT version_id,created_at,override_stamp,summary_version,payload FROM workspace_version_summaries WHERE workspace_id=?").all(workspaceId) as {
+  const cachedRows = (fullVisibility ? db.prepare("SELECT version_id,created_at,override_stamp,summary_version,payload FROM workspace_version_summaries WHERE workspace_id=?").all(workspaceId) : []) as {
     version_id: string; created_at: string; override_stamp: string; summary_version: number; payload: string;
   }[];
   const cachedById = new Map(cachedRows.map(row => [row.version_id, row]));
@@ -1017,7 +1038,7 @@ export async function listVersionSummaries(workspaceId = DEFAULT_WORKSPACE) {
     }
     let state: DocState;
     try {
-      state = await readVersion(version.id, workspaceId);
+      state = await readVersion(version.id, workspaceId, access);
     } catch (error) {
       // An automatic backup can expire after the version list was read.
       if (version.id !== "original" && error instanceof AppError && error.status === 404 &&
@@ -1025,18 +1046,19 @@ export async function listVersionSummaries(workspaceId = DEFAULT_WORKSPACE) {
       throw error;
     }
     const summary = computeVersionSummary(getSeed(state), state, version.actor);
-    upsert.run(workspaceId, version.id, version.createdAt, overrideStamp, VERSION_SUMMARY_CACHE_VERSION, JSON.stringify(summary), workspaceId, version.id, version.id);
+    if (fullVisibility)
+      upsert.run(workspaceId, version.id, version.createdAt, overrideStamp, VERSION_SUMMARY_CACHE_VERSION, JSON.stringify(summary), workspaceId, version.id, version.id);
     results.push({ ...version, summary });
   }
   return results;
 }
 
-export async function readVersion(id: string, workspaceId = DEFAULT_WORKSPACE): Promise<DocState> {
+export async function readVersion(id: string, workspaceId = DEFAULT_WORKSPACE, access?: WorkspaceAccess): Promise<DocState> {
   getWorkspace(workspaceId);
   if (id === "original") {
     const state = originalState(workspaceId);
     state.reviewBase = { mode: "original", manuscriptId: state.manuscriptId, checkpoint: structuredClone(state.checkpoint) };
-    return state;
+    return access ? visibleState(state, workspaceId, access, state.checkpoint.createdAt) : state;
   }
   const row = await DB()
     .prepare("SELECT payload,created_at FROM checkpoints WHERE id=? AND workspace_id=?")
@@ -1056,18 +1078,22 @@ export async function readVersion(id: string, workspaceId = DEFAULT_WORKSPACE): 
         Object.assign(comment, withAnnotationModel(comment, target, correction.model_provider, correction.updated_at));
     }
   }
-  return state;
+  return access ? visibleState(state, workspaceId, access, row.created_at) : state;
 }
 
 // Correct the identity shown for an archived note without changing the saved snapshot.
 export async function correctHistoricalAnnotationModel(workspaceId:string,versionId:string,commentId:string,modelProvider:string,userId:string,expectedRevision:number,modelTarget?:AnnotationModelTarget) {
   if (!isAiProvider(modelProvider)) throw new AppError(400,"AI 模型名称无效");
   const target = annotationModelTarget(modelTarget);
-  requireWorkspace(userId,workspaceId,"comment");
-  const historical=await readVersion(versionId,workspaceId),comment=historical.comments.find(item=>item.id===commentId);
+  const access=requireWorkspace(userId,workspaceId,"comment");
+  if(!access.canViewAiContributions)throw new AppError(404,"未找到 AI 署名");
+  const historical=await readVersion(versionId,workspaceId,access),comment=historical.comments.find(item=>item.id===commentId);
   const db=getDatabase();db.exec("BEGIN IMMEDIATE");
   try {
     const access=requireWorkspace(userId,workspaceId,"comment");
+    if(!access.canViewAiContributions)throw new AppError(404,"未找到 AI 署名");
+    const versionDate=db.prepare("SELECT created_at FROM checkpoints WHERE workspace_id=? AND id=?").get(workspaceId,versionId)?.created_at;
+    if(!canViewVersionAnnotations(access,String(versionDate || "")))throw new AppError(404,"未找到批注");
     requireAnnotationModelAccess(comment, target, userId, Boolean(access?.owner));
     const current=db.prepare("SELECT revision,payload FROM documents WHERE id=?").get(workspaceId) as {revision:number;payload:string}|undefined;
     if (!current || current.revision!==expectedRevision) throw new AppError(409,"工作区已更新，请刷新后重试");
@@ -1128,9 +1154,23 @@ function recoverLegacyReview(state: DocState, id: string, createdAt: string, wor
   return normalizeState(state, workspaceId);
 }
 
-export async function listActivity(workspaceId = DEFAULT_WORKSPACE) {
+export async function listActivity(workspaceId = DEFAULT_WORKSPACE, access?: WorkspaceAccess) {
   getWorkspace(workspaceId);
-  return (await DB()
+  const rows = (await DB()
     .prepare("SELECT * FROM activity WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100")
-    .bind(workspaceId).all()).results;
+    .bind(workspaceId).all()).results as { kind: string; detail: string; actor: string; created_at: string }[];
+  if (!access || (access.canViewEarlierAnnotations && access.canViewAiContributions)) return rows;
+  const doc = await getDocument(workspaceId);
+  const visibleIds = new Set(visibleAnnotations(doc.state.comments, workspaceId, access).map(comment => comment.id));
+  return rows.flatMap(row => {
+    const annotation = annotationActivityKinds.has(row.kind);
+    if (annotation) {
+      const { commentId } = JSON.parse(row.detail);
+      if ((commentId && !visibleIds.has(commentId)) || !canViewVersionAnnotations(access, row.created_at) ||
+          (!access.canViewAiContributions && (row.kind === "annotation_model" || isAiActor(row.actor)))) return [];
+    }
+    return [{ ...row, actor: access.canViewAiContributions ? row.actor : visibleActor(row.actor) ?? "" }];
+  });
 }
+
+const annotationActivityKinds = new Set(["comment", "annotation", "annotation_reply", "resolve", "annotation_delete", "annotation_restore", "annotation_model"]);

@@ -1,5 +1,5 @@
 import {workspaceFromRequest} from '../../../lib/workspaces';
-import {listVersions,listVersionSummaries,readVersion,listActivity,getSeed,renameVersion,AppError} from '../../../lib/repository';
+import {listVersions,listVersionSummaries,listParagraphHistory,readVersion,listActivity,getSeed,renameVersion,AppError} from '../../../lib/repository';
 import {json,errorResponse,checkOrigin} from '../../../lib/http';
 import {sessionFromRequest} from '../../../server/auth.mjs';
 import {savedComparison,type VersionChoice} from '../../../lib/version-comparison';
@@ -7,6 +7,12 @@ export async function GET(req:Request) {
   try {
     const url = new URL(req.url);
     const workspaceId = workspaceFromRequest(req);
+    if (url.searchParams.has('paragraph')) {
+      const blockId = url.searchParams.get('paragraph');
+      const manuscriptId = url.searchParams.get('manuscript');
+      if (!blockId || !manuscriptId) throw new AppError(400, '请选择段落');
+      return json(listParagraphHistory(workspaceId, manuscriptId, blockId));
+    }
     if (url.searchParams.has('activity')) return json(await listActivity(workspaceId));
     if (url.searchParams.has('id')) {
       const id = url.searchParams.get('id')!;

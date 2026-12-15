@@ -1,4 +1,4 @@
-"""Saved-text comparison API, isolated Shanghai gaojian-compare-qa only."""
+"""Saved-text comparison and paragraph history APIs in an isolated gaojian-compare-qa container."""
 import hashlib
 import http.cookiejar
 import io
@@ -18,7 +18,8 @@ checks = []
 
 
 def request(path, data=None, raw=None, content_type='application/json'):
-    path += ('&' if '?' in path else '?') + urllib.parse.urlencode({'workspace': workspace})
+    if path != '/api/workspaces':
+        path += ('&' if '?' in path else '?') + urllib.parse.urlencode({'workspace': workspace})
     body = raw if raw is not None else None if data is None else json.dumps(data).encode()
     req = urllib.request.Request(BASE + path, data=body, headers={'Content-Type': content_type})
     try:
@@ -48,6 +49,10 @@ def comparison(vid):
     return value
 
 
+def paragraph_history(block_id, manuscript_id):
+    return request('/api/versions?' + urllib.parse.urlencode({'paragraph': block_id, 'manuscript': manuscript_id}))
+
+
 def digest():
     source = '''import {getDatabase} from './server/database.mjs';import {createHash} from 'node:crypto';
 const db=getDatabase();const tables=['documents','checkpoints','activity'];
@@ -65,6 +70,7 @@ for _ in range(80):
         pass
     time.sleep(.25)
 assert request('/api/versions?comparison=1&id=original')[0] == 401
+assert paragraph_history('unknown', 'initial')[0] == 401
 assert request('/api/auth/login', {'username': 'admin', 'password': 'admin123'})[0] == 200
 main_before = read()
 workspace = str(uuid.uuid4())
@@ -143,6 +149,7 @@ active_workspace = workspace
 workspace = workspace_other
 assert request('/api/workspaces', {'id': workspace, 'name': 'Other comparison workspace'})[0] == 200
 assert request('/api/versions?comparison=1&id=' + version_a)[0] == 404
+assert paragraph_history(paragraph, initial['manuscriptId'])[0] == 404
 workspace = active_workspace
 checks.append('workspace_isolation')
 
@@ -151,6 +158,37 @@ assert read()['state']['blocks'][paragraph]['en'] == saved_a['blocks'][paragraph
 assert comparison(version_b)['blocks'][paragraph]['en'] == 'The second encoder measures a signal.'
 assert comparison(version_a) == saved_a
 checks.append('retained_text_stays_stable_after_restore')
+
+manuscript_id = initial['manuscriptId']
+code, history = paragraph_history(paragraph, manuscript_id)
+assert code == 200 and [entry['version']['id'] for entry in history] == [version_b, version_a]
+assert history[0]['baseline']['en'] == saved_a['blocks'][paragraph]['en']
+assert history[1]['baseline']['en'] == initial['blocks'][paragraph]['en']
+assert history[1]['comparedTo'] == 'V000 · 原始导入'
+assert paragraph_history(removed, manuscript_id) == (200, [])
+checks.append('paragraph_history_uses_manual_saves_and_original_import')
+
+restored_state = read()['state']
+restored_version = action('checkpoint', label='Saved after restore')['state']['checkpoint']['id']
+action('edit', blockId=removed, lang='en', base=restored_state['blocks'][removed]['en'], value='An unrelated edit.')
+current_en = restored_state['blocks'][paragraph]['en']
+action('edit', blockId=paragraph, lang='en', base=current_en, value=r'\label{history-invisible}' + current_en)
+skipped = action('checkpoint', label='Only the other paragraph changed')['state']['checkpoint']['id']
+current_zh = restored_state['blocks'][paragraph]['zh']
+action('edit', blockId=paragraph, lang='zh', base=current_zh, value='只修改中文译文。')
+translation_version = action('checkpoint', label='Translation edit')['state']['checkpoint']['id']
+action('edit', blockId=paragraph, lang='zh', base='只修改中文译文。', value='未手动保存的草稿。')
+unchanged_since_save = read()
+stable = digest()
+code, history = paragraph_history(paragraph, manuscript_id)
+assert code == 200 and [entry['version']['id'] for entry in history] == [translation_version, restored_version, version_b, version_a]
+assert history[0]['baseline']['zh'] == current_zh and history[0]['content']['zh'] == '只修改中文译文。'
+assert history[0]['comparedTo'] == comparison(skipped)['version']['number']
+assert history[1]['baseline']['en'] == comparison(version_b)['blocks'][paragraph]['en']
+assert history[1]['content']['en'] == current_en
+assert 'An unrelated edit.' not in json.dumps(history)
+assert read() == unchanged_since_save and digest() == stable
+checks.append('paragraph_history_skips_unrelated_saves_and_draft_tracks_both_languages_without_writes')
 
 subprocess.run(['docker', 'restart', 'gaojian-compare-qa'], check=True, capture_output=True)
 for _ in range(80):
@@ -162,6 +200,7 @@ for _ in range(80):
     time.sleep(.25)
 assert comparison(version_a) == saved_a
 assert comparison(version_b)['blocks'][paragraph]['en'] == 'The second encoder measures a signal.'
+assert paragraph_history(paragraph, manuscript_id) == (200, history)
 workspace = 'main'
 assert read() == main_before
 checks.append('persistent_versions_and_main_workspace_unchanged')

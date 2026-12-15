@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Code2 } from "lucide-react";
+import { MessageSquare, Code2, History } from "lucide-react";
 import {
   renderBlock,
   renderDiff,
@@ -30,6 +30,7 @@ type Props = {
   conflicts?: readonly SourceRange[];
   onChange: (value: string) => void;
   onSource: () => void;
+  onHistory?: () => void;
   onComment: (c: Comment) => void;
   onAtom: (raw: string) => void;
   onSelect: () => void;
@@ -219,6 +220,9 @@ export default function Editor(p: Props) {
             {group.comments.length}
           </button>
         ))}
+        {p.onHistory && <button type="button" title="查看段落历史" aria-haspopup="dialog" onClick={p.onHistory}>
+          <History size={13} strokeWidth={1.75} aria-hidden="true" />历史
+        </button>}
       </div>
       <div
         ref={ref}

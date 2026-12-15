@@ -1,8 +1,15 @@
 import { currentChapters, isReadingBlock, type Manuscript } from "./manuscript";
-import { plainText, revisionChangeCount, visibleSource } from "./latex";
+import { plainText, revisionChangeCount, visibleSource, type RenderContext } from "./latex";
 import type { Block, Content, DocState, VersionSummary } from "./types";
 
 export type VersionChoice = { number?: string; id: string; label: string; createdAt: string; actor?: string; summary?: VersionSummary };
+export type ParagraphRevision = {
+  version: Pick<VersionChoice, "id" | "number" | "label" | "createdAt">;
+  comparedTo: string;
+  baseline: Pick<Content, "en" | "zh" | "changeTracking">;
+  content: Pick<Content, "en" | "zh" | "changeTracking" | "updatedAt">;
+  context: Pick<RenderContext, "cites" | "refs" | "baselineCitations">;
+};
 export type SavedComparison = {
   version: VersionChoice;
   manuscriptId?: string;
@@ -12,6 +19,7 @@ export type SavedComparison = {
 };
 export type ComparisonRow = {
   block: Block;
+  sourceId: string;
   content: Content;
   baseline: Content;
   annotationBase: Content;
@@ -69,7 +77,7 @@ export function comparisonRows(paper: Manuscript, state: DocState, selected: Sav
   const baseline = selected ? samePaper ? selected.blocks : {} : state.baseline;
   const current = new Map(paper.blocks.map(block => [block.id, block]));
   const rows: ComparisonRow[] = paper.blocks.map(block => ({
-    block, content: state.blocks[block.id] || { ...empty(), en: block.en, zh: block.zh || "" },
+    block, sourceId: block.id, content: state.blocks[block.id] || { ...empty(), en: block.en, zh: block.zh || "" },
     baseline: baseline[block.id] || empty(),
     // Annotation anchors keep using the live draft's own source and baseline.
     annotationBase: state.baseline[block.id] || empty(), removed: false, commentsId: block.id,
@@ -89,7 +97,8 @@ export function comparisonRows(paper: Manuscript, state: DocState, selected: Sav
     if (!saved?.en && !saved?.zh) continue;
     const id = samePaper ? block.id : "comparison-removed-" + block.id;
     pending.push({
-      block: { ...block, id }, content: { ...empty(), changeTracking: samePaper ? state.removedBlocks?.[block.id]?.deletionTracking : undefined }, baseline: saved,
+      block: { ...block, id }, sourceId: block.id,
+      content: { ...empty(), changeTracking: samePaper ? state.removedBlocks?.[block.id]?.deletionTracking : undefined }, baseline: saved,
       annotationBase: samePaper ? state.removedBlocks?.[block.id]?.baseline || saved : empty(),
       removed: true, commentsId: samePaper ? block.id : undefined,
     });

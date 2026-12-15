@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
 import { versionNumber } from "../server/reference-identifiers.mjs";
 import { applyTextPatches, PatchError } from "./patch";
 import { alignContent, contentSync, editContent } from "./content-state";
@@ -874,7 +875,13 @@ export async function listVersions(workspaceId = DEFAULT_WORKSPACE) {
   }];
 }
 
-export function listParagraphHistory(workspaceId: string, manuscriptId: string, blockId: string): ParagraphRevision[] {
+function paragraphSnapshotBlocks(path: "$.blocks" | "$.baseline", each: "jsonb_each" | "json_each") {
+  return `(SELECT json_group_object(key, CASE WHEN key=?3 THEN json(value) ELSE json_object(
+      'en', value ->> '$.en', 'zh', value ->> '$.zh', 'sync', value ->> '$.sync', 'alignment', value -> '$.alignment'
+    ) END) FROM ${each}(data,'${path}'))`;
+}
+
+export async function listParagraphHistory(workspaceId: string, manuscriptId: string, blockId: string, signal?: AbortSignal): Promise<ParagraphRevision[]> {
   const workspace = getWorkspace(workspaceId);
   const original = getSeed({ workspaceId, manuscriptId } as DocState);
   const findParagraph = (paper: Manuscript) => paper.blocks.find(block => block.id === blockId && block.type === "paragraph");
@@ -888,16 +895,43 @@ export function listParagraphHistory(workspaceId: string, manuscriptId: string, 
     label: workspace.originalManuscriptId === manuscriptId ? "V000 · 原始导入" : "原始导入",
   };
   const history: ParagraphRevision[] = [];
-  const rows = getDatabase().prepare(`SELECT id,label,payload,created_at AS createdAt FROM checkpoints
-    WHERE workspace_id=? AND automatic_backup=0 AND COALESCE(json_extract(payload,'$.manuscriptId'),'initial')=?
-    ORDER BY julianday(created_at),rowid`).iterate(workspaceId, manuscriptId) as IterableIterator<{
-      id: string; label: string; payload: string; createdAt: string;
-    }>;
-  for (const { id, label, payload, createdAt } of rows) {
-    const state = normalizeState(JSON.parse(payload), workspaceId);
+  const db = getDatabase();
+  const versions = db.prepare(`SELECT id,label,created_at AS createdAt FROM checkpoints
+    WHERE workspace_id=? AND automatic_backup=0 ORDER BY julianday(created_at),rowid`).all(workspaceId) as {
+      id: string; label: string; createdAt: string;
+    }[];
+  const { version: sqliteVersion } = db.prepare("SELECT sqlite_version() AS version").get() as { version: string };
+  const [sqliteMajor, sqliteMinor] = sqliteVersion.split(".").map(Number);
+  const each = sqliteMajor > 3 || sqliteMinor >= 51 ? "jsonb_each" : "json_each";
+  // Keep the text and alignment used by legacy paragraph repair and citation numbering.
+  // Only the selected paragraph needs its complete tracking history.
+  const snapshot = db.prepare(`WITH snapshot AS MATERIALIZED (
+      SELECT jsonb(payload) AS data FROM checkpoints WHERE workspace_id=?1 AND id=?2
+    )
+    SELECT data ->> '$.workspaceId' AS workspaceId, data -> '$.sourceManuscript' AS paper,
+      ${paragraphSnapshotBlocks("$.blocks", each)} AS blocks,
+      ${paragraphSnapshotBlocks("$.baseline", each)} AS baseline,
+      data -> ?5 AS deletionTracking
+    FROM snapshot WHERE COALESCE(data ->> '$.manuscriptId','initial')=?4`);
+  const deletionPath = `$.removedBlocks.${JSON.stringify(blockId)}.deletionTracking`;
+  for (const version of versions) {
+    await setImmediate(undefined, { signal });
+    const { id, label, createdAt } = version;
+    const row = snapshot.get(workspaceId, id, blockId, manuscriptId, deletionPath) as {
+      workspaceId: string | null; paper: string | null; blocks: string; baseline: string; deletionTracking: string | null;
+    } | undefined;
+    if (!row) continue;
+    if (row.workspaceId && row.workspaceId !== workspaceId) throw new AppError(409, "文稿不属于此工作区");
+    const state: DocState = {
+      workspaceId, manuscriptId, checkpoint: version,
+      blocks: JSON.parse(row.blocks), baseline: JSON.parse(row.baseline), comments: [], recentOps: [],
+      sourceManuscript: row.paper ? JSON.parse(row.paper) : undefined,
+    };
     const paper = getSeed(state);
+    recoverParagraphPartitions(paper, state);
     const block = findParagraph(paper);
-    const content = block ? state.blocks[blockId] : { ...empty, changeTracking: state.removedBlocks?.[blockId]?.deletionTracking };
+    const content = block ? state.blocks[blockId] || { ...empty, en: block.en, zh: block.zh || "" }
+      : { ...empty, changeTracking: row.deletionTracking ? JSON.parse(row.deletionTracking) : undefined };
     const comparedBlock = block || previous.block;
     const number = versionNumber(workspaceId, id) ?? undefined;
     if (comparedBlock && isComparisonChanged({ block: comparedBlock, content, baseline: previous.content })) {

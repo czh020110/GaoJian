@@ -11,7 +11,7 @@ export async function GET(req:Request) {
       const blockId = url.searchParams.get('paragraph');
       const manuscriptId = url.searchParams.get('manuscript');
       if (!blockId || !manuscriptId) throw new AppError(400, '请选择段落');
-      return json(listParagraphHistory(workspaceId, manuscriptId, blockId));
+      return json(await listParagraphHistory(workspaceId, manuscriptId, blockId, req.signal));
     }
     if (url.searchParams.has('activity')) return json(await listActivity(workspaceId));
     if (url.searchParams.has('id')) {

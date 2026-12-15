@@ -149,10 +149,10 @@ export function accessTokenSecret(id,userId){
  try{if(saved){const token=unseal(saved.payload);if(typeof token==='string'&&digest(token)===row.token_hash)return token;}}catch{ /* Return the same unavailable-key response for missing or damaged storage. */ }
  throw Object.assign(new Error('此密钥无法读取，请删除后重新创建。'),{status:409});
 }
-export function issueInternalMcpToken(workspaceId,manuscriptId,userId='1',provider=''){
+export function issueInternalMcpToken(workspaceId,manuscriptId,userId='1',provider='',annotationView=3){
  const token='gji_'+randomBytes(32).toString('base64url'),hash=digest(token);
  for(const [key,value] of internalMcpTokens)if(value.expiresAt<=Date.now())internalMcpTokens.delete(key);
- internalMcpTokens.set(hash,{id:randomUUID(),name:'站内 Agent',userId,username:accountById(userId)?.username||'',provider,internal:true,workspaceId,manuscriptId,expiresAt:Date.now()+11*60*1000});
+ internalMcpTokens.set(hash,{id:randomUUID(),name:'站内 Agent',userId,username:accountById(userId)?.username||'',provider,internal:true,workspaceId,manuscriptId,annotationView,expiresAt:Date.now()+11*60*1000});
  return {token,revoke:()=>internalMcpTokens.delete(hash)};
 }
 export function loginLimit(client){

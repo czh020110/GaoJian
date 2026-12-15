@@ -2,6 +2,7 @@ import { remoteFetch } from "./network.mjs";
 import http from "node:http";
 import { randomBytes, createHash, createPublicKey, verify } from "node:crypto";
 import { getDatabase } from "./database.mjs";
+import { requireWorkspace } from "./collaboration.mjs";
 import {
   agentConfig,
   readPrivateSetting,
@@ -79,7 +80,8 @@ async function validateIdToken(token, clientId, nonce, userId = "1") {
   return claims;
 }
 
-export function startOAuth(origin, userId = "1") {
+/** @param {string | null} workspaceId */
+export function startOAuth(origin, userId = "1", workspaceId = null) {
   const config = agentConfig(userId);
   const account = readPrivateSetting("chatgpt-account", userId);
   const hostId =
@@ -113,6 +115,7 @@ export function startOAuth(origin, userId = "1") {
     hostId,
     origin,
     userId,
+    workspaceId,
     subject: account?.subject,
     createdAt: Date.now(),
   };
@@ -204,6 +207,7 @@ export async function completeOAuth(callbackUrl, authenticatedUserId = null) {
   if (authenticatedUserId && attempt.userId && authenticatedUserId !== attempt.userId)
     fail("此授权请求属于另一个账户，请切换回发起授权的账户");
   const userId = attempt.userId || authenticatedUserId || "1";
+  if (attempt.workspaceId) requireWorkspace(userId, attempt.workspaceId, "agent");
   const expected = new URL(attempt.redirectUri);
   if (url.origin !== expected.origin || url.pathname !== expected.pathname)
     fail("授权回调地址与请求不一致");
@@ -235,6 +239,7 @@ export async function completeOAuth(callbackUrl, authenticatedUserId = null) {
   const claims = await validateIdToken(data.id_token, clientId, attempt.nonce, userId);
   if (attempt.subject && claims.sub !== attempt.subject)
     fail("返回的 ChatGPT 账号与原连接不一致");
+  if (attempt.workspaceId) requireWorkspace(userId, attempt.workspaceId, "agent");
   writePrivateSetting(
     "chatgpt-account",
     credentialRecord(data, claims, clientId, attempt.hostId),

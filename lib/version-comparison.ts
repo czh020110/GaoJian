@@ -8,7 +8,7 @@ export type ParagraphRevision = {
   comparedTo: string;
   baseline: Pick<Content, "en" | "zh" | "changeTracking">;
   content: Pick<Content, "en" | "zh" | "changeTracking" | "updatedAt">;
-  context: Pick<RenderContext, "cites" | "refs" | "baselineCitations">;
+  context: Pick<RenderContext, "cites" | "refs" | "baselineCitations" | "humanAttributionOnly">;
 };
 export type SavedComparison = {
   version: VersionChoice;

@@ -28,7 +28,7 @@ owner,alice,bob=Client(),Client(),Client()
 must(owner.request('/api/auth/login','POST',{'username':'admin','password':'admin123'}))
 for client,name in [(alice,'alice_qa'),(bob,'bob_qa')]:must(client.request('/api/auth/register','POST',{'username':name,'password':'collab-test-password'}),201)
 assert must(alice.request('/api/workspaces'))['workspaces']==[]
-inv=must(owner.request('/api/shares?workspace=main','POST',{}),201)
+inv=must(owner.request('/api/shares?workspace=main','POST',{'canUseAgent':True,'canViewAiContributions':True}),201)
 assert (inv['canComment'],inv['canEdit'],inv['canManageFiles'])==(True,False,False)
 must(alice.request('/api/shares/accept','POST',{'token':inv['token']}))
 must(alice.request('/api/shares/accept','POST',{'token':inv['token']}))
@@ -128,7 +128,7 @@ historical=must(alice.request('/api/annotation-model?workspace=main','POST',{'ve
 assert historical['comment']['modelProvider']=='Gemini'
 version=must(owner.request('/api/versions?workspace=main&id='+version_id))
 historical_note=next(item for item in version['comments'] if item['id']==ai_note['id'])
-assert historical_note['modelProvider']=='Gemini' and historical_note['originalModelProvider']=='ChatGPT'
+assert historical_note['modelProvider']=='Gemini' and historical_note['originalModelProvider']=='Claude'
 bob_workspace=str(uuid.uuid4())
 must(bob.request('/api/workspaces','POST',{'name':'Bob private','id':bob_workspace}))
 must(alice.request('/api/state?workspace='+bob_workspace),403)

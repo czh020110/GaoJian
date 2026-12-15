@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { getDatabase, dataDir } from "./database.mjs";
 import { publishAgentEvent, publicAgentMessage } from "./agent-events.mjs";
+import { agentAnnotationView, requireWorkspace } from "./collaboration.mjs";
 
 function encryptionKey() {
   const filename = path.join(dataDir, "agent-secret.key");
@@ -189,17 +190,19 @@ export function modelName(model, allowEmpty = false) {
 
 export function createAgentSession(manuscriptId, workspaceId = "main", model = "", userId = "1") {
   model = modelName(model, true);
+  const view = agentAnnotationView(requireWorkspace(userId, workspaceId, "agent"));
   const id = crypto.randomUUID();
   const stamp = new Date().toISOString();
   getDatabase()
     .prepare(
-      "INSERT INTO agent_sessions (id,title,manuscript_id,created_at,updated_at,workspace_id,model,user_id) VALUES (?,?,?,?,?,?,?,?)",
+      "INSERT INTO agent_sessions (id,title,manuscript_id,created_at,updated_at,workspace_id,model,user_id,annotation_view) VALUES (?,?,?,?,?,?,?,?,?)",
     )
-    .run(id, "新的会话", manuscriptId, stamp, stamp, workspaceId, model, userId);
+    .run(id, "新的会话", manuscriptId, stamp, stamp, workspaceId, model, userId, view);
   return id;
 }
 
 export function sessions(workspaceId = "main", userId = "1") {
+  const view = agentAnnotationView(requireWorkspace(userId, workspaceId, "agent"));
   return getDatabase()
     .prepare(
       `SELECT id,title,model,manuscript_id,created_at,updated_at,run_id,workspace_id,user_id,
@@ -208,16 +211,19 @@ export function sessions(workspaceId = "main", userId = "1") {
           AND COALESCE(json_extract(m.payload,'$.interrupted'),0)=0
           AND trim(COALESCE(json_extract(m.payload,'$.text'),''))<>''
           ORDER BY m.rowid DESC LIMIT 1) AS latest_reply_id
-        FROM agent_sessions WHERE workspace_id=? AND user_id=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 100`,
+        FROM agent_sessions WHERE workspace_id=? AND user_id=? AND annotation_view=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 100`,
     )
-    .all(workspaceId, userId);
+    .all(workspaceId, userId, view);
 }
 
 export function session(id, workspaceId, includeDeleted = false, userId = "1") {
   const value = getDatabase()
     .prepare("SELECT * FROM agent_sessions WHERE id=?")
     .get(id);
-  if (!value || (!includeDeleted && value.deleted_at) || (workspaceId && value.workspace_id !== workspaceId) || value.user_id !== userId)
+  // Tool results kept in a conversation can contain annotation text and attribution.
+  const view = workspaceId ? agentAnnotationView(requireWorkspace(userId, workspaceId, "agent")) : undefined;
+  if (!value || (!includeDeleted && value.deleted_at) ||
+      (workspaceId && (value.workspace_id !== workspaceId || value.annotation_view !== view)) || value.user_id !== userId)
     throw Object.assign(new Error("会话不存在于此工作区"), { status: 404 });
   return value;
 }

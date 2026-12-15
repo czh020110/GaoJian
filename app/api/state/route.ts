@@ -1,6 +1,8 @@
-import { workspaceFromRequest } from "../../../lib/workspaces";
+import { workspaceVisibilityKey } from "../../../lib/workspaces";
 import { getDocument, getDocumentRevision, getSeed } from "../../../lib/repository";
-import { json, errorResponse } from "../../../lib/http";
+import { json, errorResponse, workspaceRequest } from "../../../lib/http";
+import { visibleDocument } from "../../../lib/workspace-visibility";
+import { requireWorkspace } from "../../../server/collaboration.mjs";
 export const dynamic = "force-dynamic";
 
 type DocumentHead = { revision: number; structureId?: string; manuscriptId?: string };
@@ -14,11 +16,13 @@ function needsSeed(query: URLSearchParams, head: DocumentHead) {
 
 export async function GET(req: Request) {
   try {
-    const workspaceId = workspaceFromRequest(req);
+    const { session, workspaceId, access } = workspaceRequest(req);
     const query = new URL(req.url).searchParams;
     const since = query.get("since");
+    const sameView = (current: typeof access) =>
+      query.get("visibilityKey") === workspaceVisibilityKey(current) || (current.owner && !query.has("visibilityKey"));
     const cached = documentHeads.get(workspaceId);
-    if (cached && since === String(cached.revision) && !needsSeed(query, cached) &&
+    if (sameView(access) && cached && since === String(cached.revision) && !needsSeed(query, cached) &&
         getDocumentRevision(workspaceId) === cached.revision)
       return json({ unchanged: true, revision: cached.revision });
 
@@ -29,10 +33,11 @@ export async function GET(req: Request) {
     if (documentHeads.size >= 128) documentHeads.delete(documentHeads.keys().next().value!);
     documentHeads.set(workspaceId, head);
     const includeSeed = needsSeed(query, head);
-    if (since === String(doc.revision) && !includeSeed)
+    const currentAccess = requireWorkspace(session.userId, workspaceId);
+    if (sameView(currentAccess) && since === String(doc.revision) && !includeSeed)
       return json({ unchanged: true, revision: doc.revision });
     return json({
-      ...doc,
+      ...visibleDocument(doc, workspaceId, currentAccess),
       ...(includeSeed
         ? { seed: { ...getSeed(doc.state), formatVersion: 3 } }
         : {}),

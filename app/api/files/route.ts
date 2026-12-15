@@ -2,19 +2,20 @@ import { zipSync, strToU8 } from "fflate";
 import { getDocument, getSeed, getWorkspace, mutate, readVersion, AppError } from "../../../lib/repository";
 import { listProjectFiles, readProjectFile, resolveProjectFiles, projectFileBytes, storeProjectFile, discardProjectFile, projectPath, maxProjectFileSize } from "../../../lib/project-files";
 import { workspaceFromRequest } from "../../../lib/workspaces";
-import { json, errorResponse, checkOrigin } from "../../../lib/http";
+import { json, errorResponse, checkOrigin, workspaceRequest } from "../../../lib/http";
 import { sessionFromRequest } from "../../../server/auth.mjs";
-import { requireAction } from "../../../server/collaboration.mjs";
+import { requireAction, requireWorkspace } from "../../../server/collaboration.mjs";
 import { renderPdfFigure } from "../../../lib/pdf-figure";
+import { visibleAnnotations, visibleDocument } from "../../../lib/workspace-visibility";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    const url = new URL(req.url), workspace = workspaceFromRequest(req);
+    const url = new URL(req.url), { workspaceId: workspace, access } = workspaceRequest(req);
     const version = url.searchParams.get("version");
     const name = url.searchParams.get("path");
     const doc = !version || !name ? await getDocument(workspace) : undefined;
-    const state = version ? await readVersion(version, workspace) : doc!.state;
+    const state = version ? await readVersion(version, workspace, url.searchParams.has("export") ? access : undefined) : doc!.state;
     const paper = getSeed(state);
     const disposition = (filename: string) => "attachment; filename*=UTF-8''" + encodeURIComponent(filename.replaceAll("/", "_")).replace(/['()*]/g, value => "%" + value.charCodeAt(0).toString(16).toUpperCase());
     if (url.searchParams.has("export")) {
@@ -22,7 +23,8 @@ export async function GET(req: Request) {
       for (const [key, file] of Object.entries(resolveProjectFiles(state, paper))) files[key] = projectFileBytes(file);
       let commentsName = "workspace-comments.json", suffix = 1;
       while (files[commentsName]) commentsName = "workspace-comments-" + (++suffix) + ".json";
-      files[commentsName] = strToU8(JSON.stringify(state.comments, null, 2));
+      const comments = version ? state.comments : visibleAnnotations(state.comments, workspace, access);
+      files[commentsName] = strToU8(JSON.stringify(comments, null, 2));
       return new Response(zipSync(files, { level: 3 }), { headers: {
         "Content-Type": "application/zip", "Content-Disposition": disposition((paper.metadata?.shortTitle || "manuscript") + "-source.zip"), "Cache-Control": "no-store",
       } });
@@ -64,7 +66,7 @@ export async function POST(req: Request) {
     const result = await mutate({ id: String(form.get("id") || crypto.randomUUID()), kind: "file", fileOperation: "put", filePath: name,
       fileEntry: entry, replace: form.get("replace") === "true", expectedRevision: revision, manuscriptId: String(form.get("manuscriptId") || "") || undefined }, session.username, workspace, { userId: session.userId, username: session.username, origin: "human" });
     staged = undefined;
-    return json(result);
+    return json(visibleDocument(result, workspace, requireWorkspace(session.userId, workspace)));
   } catch (error) {
     if (staged) discardProjectFile(staged.workspace, staged.entry);
     return errorResponse(error);

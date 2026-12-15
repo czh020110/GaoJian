@@ -25,6 +25,7 @@ import { blockDisplayNumbers, formatBlockNumber } from "./block-numbering";
 import { resolveWorkspaceIdentifier } from "../server/database.mjs";
 import { memoryWorkspace, readMemory, readMemoryReference, memoryStatus, prepareMemorySummary, updateMemory, queueMemorySummary } from "../server/memory-store.mjs";
 import { memoryConnection } from "../server/memory-runtime.mjs";
+import { visibleDocument } from "./workspace-visibility";
 
 import { annotationNumber, versionNumber } from "../server/reference-identifiers.mjs";
 
@@ -403,6 +404,7 @@ export async function invokeManuscriptTool(
   }
   if (allowed && !allowed.includes(workspaceId)) throw new AppError(403, "此密钥不能访问该工作区");
   const access = requireWorkspace(userId, workspaceId);
+  if (memoryToolNames.has(name)) requireWorkspace(userId, workspaceId, "memory");
   if (name === "read_workspace_memory") {
     if (args.filename !== undefined && args.reference_id !== undefined) throw new AppError(400, "文件名与引用编号不能同时传入");
     if (args.reference_id !== undefined) return readMemoryReference(workspaceId, userId, args.reference_id);
@@ -432,7 +434,7 @@ export async function invokeManuscriptTool(
     if (args.version_id) {
       const current = await getDocument(workspaceId);
       const live = current.state.comments.find(item => item.id === args.comment_id);
-      const historical = (await readVersion(args.version_id, workspaceId)).comments.find(item => item.id === args.comment_id);
+      const historical = (await readVersion(args.version_id, workspaceId, access)).comments.find(item => item.id === args.comment_id);
       if (!historical) throw new AppError(404, "未找到此版本的批注");
       if (!live || (target === "completion" && live.resolvedAt !== historical.resolvedAt))
         return { success: true, ...await correctHistoricalAnnotationModel(workspaceId,args.version_id,args.comment_id,args.model_provider,userId,args.expected_revision,target) };
@@ -456,7 +458,7 @@ export async function invokeManuscriptTool(
       has_more: offset + length < total, next_offset: Math.min(total, offset + length) };
   }
   if (name === "read_manuscript") {
-    const doc = await getDocument(workspaceId);
+    const doc = visibleDocument(await getDocument(workspaceId), workspaceId, requireWorkspace(userId, workspaceId));
     const paper = getSeed(doc.state);
     const displayNumbers = blockDisplayNumbers(paper, doc.state);
     const full = args.full || args.chapter || args.block_ids;
@@ -505,9 +507,9 @@ export async function invokeManuscriptTool(
         .map((block) => block.id),
     };
   }
-  if (name === "list_versions") return listVersions(workspaceId);
+  if (name === "list_versions") return listVersions(workspaceId, access);
   if (name === "read_version") {
-    const state = await readVersion(args.version_id, workspaceId);
+    const state = await readVersion(args.version_id, workspaceId, access);
     const paper = getSeed(state);
     const displayNumbers = blockDisplayNumbers(paper, state);
     return {
@@ -527,7 +529,7 @@ export async function invokeManuscriptTool(
       })),
     };
   }
-  if (name === "read_activity") return listActivity(workspaceId);
+  if (name === "read_activity") return listActivity(workspaceId, access);
   if (name === "export_latex") {
     const { state } = await getDocument(workspaceId);
     const paper = getSeed(state);
@@ -623,6 +625,8 @@ export async function invokeManuscriptTool(
     if (stagedFile) discardProjectFile(stagedFile.workspace, stagedFile.entry);
     throw error;
   }
+  result = visibleDocument(result, workspaceId, requireWorkspace(userId, workspaceId));
+  const updatedComment = action.commentId && result.state.comments.find(comment => comment.id === action.commentId);
   return {
     success: true,
     revision: result.revision,
@@ -633,12 +637,6 @@ export async function invokeManuscriptTool(
     ...(args.block_id ? { block: result.state.blocks[args.block_id] } : {}),
     ...(action.comment ? { comment_id: action.comment.id } : {}),
     ...(action.kind === "annotation_reply" ? { reply_id: action.id } : {}),
-    ...(action.commentId
-      ? {
-          comment: annotationView(result.state.comments.find(
-            (comment) => comment.id === action.commentId,
-          )!, workspaceId),
-        }
-      : {}),
+    ...(updatedComment ? { comment: annotationView(updatedComment, workspaceId) } : {}),
   };
 }

@@ -209,7 +209,8 @@ async function runAgent(sessionId: string, runId: string, config: Provider) {
   activity("waiting");
   let mcp: Awaited<ReturnType<typeof connectManuscriptMcp>> | undefined;
   try {
-    mcp = await connectManuscriptMcp(workspaceId, ownedSession().manuscript_id, controller.signal, userId, inferredAgentProvider(config));
+    const active = session(sessionId, workspaceId, false, userId);
+    mcp = await connectManuscriptMcp(workspaceId, active.manuscript_id, controller.signal, userId, inferredAgentProvider(config), active.annotation_view);
     const agentTools = mcp.tools;
     const context = {
       // Unarchived only: the per-turn snapshot must stay small enough that the
@@ -245,6 +246,7 @@ async function runAgent(sessionId: string, runId: string, config: Provider) {
           ];
     for (let turn = 0; turn < 32; turn++) {
       controller.signal.throwIfAborted();
+      session(sessionId, workspaceId, false, userId);
       const current = await getDocument(workspaceId);
       if (current.state.manuscriptId !== ownedSession().manuscript_id)
         throw new Error("当前工作区已切换论文，请为新论文新建会话");

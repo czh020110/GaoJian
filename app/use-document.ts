@@ -96,7 +96,7 @@ function restoreParagraph(value: Envelope, receipt: ParagraphRestoreReceipt, act
   };
 }
 
-export function useDocument(workspaceId = DEFAULT_WORKSPACE, userId = "1", username = "本人") {
+export function useDocument(workspaceId = DEFAULT_WORKSPACE, userId = "1", username = "本人", initialVisibilityKey?: string) {
   const KEY = userId === "1" ? (workspaceId === DEFAULT_WORKSPACE ? "pi-maf-workspace-v1" : "gaojian-workspace-" + workspaceId) : "gaojian-user-" + userId + "-workspace-" + workspaceId;
   const api = (path: string) => workspacePath(path, workspaceId);
   const [data, setData] = useState<Envelope | null>(null),
@@ -239,7 +239,7 @@ export function useDocument(workspaceId = DEFAULT_WORKSPACE, userId = "1", usern
       queue.current = JSON.parse(localStorage.getItem(KEY + "-queue") || "[]")
         .filter((action: Action) => (action.workspaceId || DEFAULT_WORKSPACE) === workspaceId);
       const prefs = JSON.parse(localStorage.getItem(KEY + "-cache") || "null");
-      if (prefs) {
+      if (initialVisibilityKey !== undefined && prefs?.data?.visibilityKey === initialVisibilityKey) {
         seedRef.current = prefs.seed;
         setSeed(prefs.seed);
         accept(prefs.data, true);
@@ -258,18 +258,14 @@ export function useDocument(workspaceId = DEFAULT_WORKSPACE, userId = "1", usern
       const timeout = setTimeout(() => controller.abort(), initial ? 45000 : 15000);
       const requestedFrom = server.current;
       try {
-        const r = await fetch(
-          api("/api/state?" +
-            (initial
-              ? "init=1"
-              : "since=" +
-                server.current?.revision +
-                "&format=3&structure=" + encodeURIComponent(server.current?.state.structureId || "") + "&manuscript=" +
-                encodeURIComponent(
-                  server.current?.state.manuscriptId || "initial",
-                ))),
-          { signal: controller.signal },
-        );
+        const query = initial ? new URLSearchParams({ init: "1" }) : new URLSearchParams({
+          since: String(requestedFrom?.revision),
+          format: "3",
+          structure: requestedFrom?.state.structureId || "",
+          manuscript: requestedFrom?.state.manuscriptId || "initial",
+          visibilityKey: requestedFrom?.visibilityKey || "",
+        });
+        const r = await fetch(api("/api/state?" + query), { signal: controller.signal });
         if (!alive) return;
         if (r.status === 401) {
           write();
@@ -343,6 +339,7 @@ export function useDocument(workspaceId = DEFAULT_WORKSPACE, userId = "1", usern
     if (changesVisibility) path += "?visibility=1";
     else if (a.kind === "annotation_reply") path += "?reply=1";
     else if (a.kind === "revert") path += "?revert=1";
+    if (base.visibilityKey) path += (path.includes("?") ? "&" : "?") + "visibilityKey=" + encodeURIComponent(base.visibilityKey);
     const signal = a.kind === "revert" || changesVisibility ? AbortSignal.timeout(15000) : undefined;
     const r = await fetch(api(path), {
       method: "POST",

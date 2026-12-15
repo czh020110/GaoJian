@@ -10,7 +10,7 @@ function principal(req: Request) {
   const session = sessionFromRequest(req);
   if (!session) throw new AppError(401, '请先登录');
   const workspace = workspaceFromRequest(req);
-  const access = requireWorkspace(session.userId, workspace);
+  const access = requireWorkspace(session.userId, workspace, 'memory');
   return { session, workspace, access };
 }
 export async function GET(req: Request) {

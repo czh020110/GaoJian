@@ -4,7 +4,10 @@ import type { reviewRows } from "./review-state";
 import type { Comment, Lang } from "./types";
 
 export function renderHistoricalBlock(root: HTMLElement, row: ReturnType<typeof reviewRows>[number], lang: Lang, ctx: RenderContext, comments: Comment[], diff: boolean) {
-  root.innerHTML = renderRevision(row.content[lang], row.baseline[lang], row.block.type, ctx, row.block.number, diff, {base:row.baseline.changeTracking?.[lang],current:row.content.changeTracking?.[lang],updatedAt:row.content.updatedAt});
+  root.innerHTML = renderRevision(row.content[lang], row.baseline[lang], row.block.type, ctx, row.block.number, diff, {
+    base: row.baseline.changeTracking?.[lang], current: row.content.changeTracking?.[lang],
+    updatedAt: row.content.updatedAt, humanAttributionOnly: ctx.humanAttributionOnly,
+  });
   markComments(root, comments, { baseline: row.baseline[lang], type: row.block.type, ctx });
   // Historical equations, table cells and captions remain selectable and their
   // annotation pins remain clickable, while every editing surface is read-only.

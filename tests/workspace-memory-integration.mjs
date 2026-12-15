@@ -174,7 +174,9 @@ A paragraph for checking reusable editorial preferences.
   db.prepare('INSERT INTO workspace_memory_references(workspace_id,number,comment_id,fingerprint,payload,created_at) VALUES(?,1,?,?,?,?)').run(other, 'private-note', 'private-fingerprint', JSON.stringify({ annotation_number: 'C001', body: 'UNRELATED_PRIVATE_MARKER', resolution: 'Keep this private rule in its own workspace.', version_refs: [] }), new Date().toISOString());
   await ok(owner, '/api/memory?workspace=' + other, 'POST', { operation: 'update', expected_memory_revision: 0, files: [{ filename: 'private.md', title: 'Private rule', description: 'Unrelated workspace marker.', content: 'UNRELATED_PRIVATE_MARKER [R001](#memory-R001)' }] });
   await ok(guest, '/api/auth/register', 'POST', { username: 'memory_guest', password });
-  const invitation = await ok(owner, '/api/shares?workspace=' + workspace, 'POST', {});
+  const invitation = await ok(owner, '/api/shares?workspace=' + workspace, 'POST', {
+    canViewEarlierAnnotations: true, canUseAgent: true, canViewAiContributions: true,
+  });
   await ok(guest, '/api/shares/accept', 'POST', { token: invitation.token });
   const guestId = (await ok(guest, '/api/auth/session')).id;
   const guestKey = await ok(guest, '/api/auth/tokens', 'POST', { name: 'Guest memory', currentPassword: password, workspaceIds: [workspace] });
@@ -357,7 +359,9 @@ A paragraph for checking reusable editorial preferences.
   assert.equal(createdFile.file.content, manualFile.content); assert.equal(createdFile.file.uncited_rules, 0);
   assert.deepEqual(createdFile.file.manual_rules, [manualFile.content]);
   assert(!JSON.stringify(createdFile.files).includes(manualFile.content));
-  const readerInvite = await ok(owner, '/api/shares?workspace=' + editorWorkspace, 'POST', {});
+  const readerInvite = await ok(owner, '/api/shares?workspace=' + editorWorkspace, 'POST', {
+    canViewEarlierAnnotations: true, canUseAgent: true, canViewAiContributions: true,
+  });
   await ok(guest, '/api/shares/accept', 'POST', { token: readerInvite.token });
   assert.equal((await ok(guest, editorEndpoint)).can_edit, false);
   const editInput = { operation: 'save', expected_memory_revision: createdFile.revision, original_filename: manualFile.filename,

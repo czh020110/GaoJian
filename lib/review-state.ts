@@ -93,6 +93,7 @@ export function computeVersionSummary(paper: Manuscript, state: DocState, fallba
       const breakdown = revisionChangeBreakdown(row.baseline[lang] || "", row.content[lang] || "", row.block.type, {
         base: row.baseline.changeTracking?.[lang],
         current: row.content.changeTracking?.[lang],
+        humanAttributionOnly: state.humanAttributionOnly,
       });
       changesHuman += breakdown.human;
       changesAi += breakdown.ai;

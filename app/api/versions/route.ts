@@ -11,7 +11,10 @@ export async function GET(req:Request) {
       const blockId = url.searchParams.get('paragraph');
       const manuscriptId = url.searchParams.get('manuscript');
       if (!blockId || !manuscriptId) throw new AppError(400, '请选择段落');
-      return json(listParagraphHistory(workspaceId, manuscriptId, blockId, access));
+      const history = await listParagraphHistory(workspaceId, manuscriptId, blockId, access, req.signal);
+      if (workspaceRequest(req).access.canViewAiContributions !== access.canViewAiContributions)
+        throw new AppError(409, '工作区可见权限已更新，请重试');
+      return json(history);
     }
     if (url.searchParams.has('activity')) return json(await listActivity(workspaceId,access));
     if (url.searchParams.has('id')) {

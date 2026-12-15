@@ -12,11 +12,12 @@ import { database } from "./sqlite";
 import { getDatabase, legacySeedPath } from "../server/database.mjs";
 import { workspaceAccess, requireWorkspace, requireAction } from "../server/collaboration.mjs";
 import { DEFAULT_WORKSPACE, type Workspace } from "./workspaces";
-import { enrichManuscript, manuscriptSource, metadata, SOURCE_INDEX_VERSION, type Manuscript } from "./manuscript";
+import { currentCitations, currentReferences, enrichManuscript, manuscriptSource, metadata, SOURCE_INDEX_VERSION, type Manuscript } from "./manuscript";
 import { isAiProvider } from "./ai-provider";
 import { trackChanges, trackSourceDraft } from "./change-tracking";
 import { attributeAppliedDraft } from "./draft-tracking";
 import { computeVersionSummary } from "./review-state";
+import { isComparisonChanged, type ParagraphRevision } from "./version-comparison";
 import type { Action, ActorIdentity, AnnotationModelTarget, Comment, Content, DocState, Envelope } from "./types";
 
 const DB = () => database();
@@ -871,6 +872,50 @@ export async function listVersions(workspaceId = DEFAULT_WORKSPACE) {
     id: "original", number: "V000", label: original.checkpoint.label,
     createdAt: paper.importedAt || workspace.createdAt, actor: paper.importedBy || owner?.username || "导入",
   }];
+}
+
+export function listParagraphHistory(workspaceId: string, manuscriptId: string, blockId: string): ParagraphRevision[] {
+  const workspace = getWorkspace(workspaceId);
+  const original = getSeed({ workspaceId, manuscriptId } as DocState);
+  const findParagraph = (paper: Manuscript) => paper.blocks.find(block => block.id === blockId && block.type === "paragraph");
+  const importedBlock = findParagraph(original);
+  const empty: Content = { en: "", zh: "", sync: "en-updated" };
+  let previous = {
+    paper: original,
+    state: undefined as Pick<DocState, "blocks"> | undefined,
+    block: importedBlock,
+    content: importedBlock ? { ...empty, en: importedBlock.en, zh: importedBlock.zh || "" } : empty,
+    label: workspace.originalManuscriptId === manuscriptId ? "V000 · 原始导入" : "原始导入",
+  };
+  const history: ParagraphRevision[] = [];
+  const rows = getDatabase().prepare(`SELECT id,label,payload,created_at AS createdAt FROM checkpoints
+    WHERE workspace_id=? AND automatic_backup=0 AND COALESCE(json_extract(payload,'$.manuscriptId'),'initial')=?
+    ORDER BY julianday(created_at),rowid`).iterate(workspaceId, manuscriptId) as IterableIterator<{
+      id: string; label: string; payload: string; createdAt: string;
+    }>;
+  for (const { id, label, payload, createdAt } of rows) {
+    const state = normalizeState(JSON.parse(payload), workspaceId);
+    const paper = getSeed(state);
+    const block = findParagraph(paper);
+    const content = block ? state.blocks[blockId] : { ...empty, changeTracking: state.removedBlocks?.[blockId]?.deletionTracking };
+    const comparedBlock = block || previous.block;
+    const number = versionNumber(workspaceId, id) ?? undefined;
+    if (comparedBlock && isComparisonChanged({ block: comparedBlock, content, baseline: previous.content })) {
+      const { en, zh, changeTracking } = previous.content;
+      history.push({
+        version: { id, label, number, createdAt }, comparedTo: previous.label,
+        baseline: { en, zh, changeTracking },
+        content: { en: content.en, zh: content.zh, changeTracking: content.changeTracking, updatedAt: content.updatedAt },
+        context: {
+          cites: currentCitations(paper, state), refs: currentReferences(paper, state),
+          baselineCitations: { cites: currentCitations(previous.paper, previous.state) },
+        },
+      });
+    }
+    // Even a skipped save is the baseline for the next manual version.
+    previous = { paper, state: { blocks: state.blocks }, block, content, label: number || label };
+  }
+  return history.reverse();
 }
 
 const VERSION_SUMMARY_CACHE_VERSION = 1;

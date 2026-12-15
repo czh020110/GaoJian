@@ -59,6 +59,7 @@ import SourceDialog from "./source-dialog";
 import { locateSourceConflicts, SourceConflictDialog, SourceMergeDialog } from "./source-merge";
 import "./source-merge.css";
 import ProjectFiles from "./project-files";
+import ParagraphHistory from "./paragraph-history";
 import VersionReview from "./version-review";
 import VersionComparisonPicker from "./version-comparison-picker";
 import ShareWorkspace from "./share-workspace";
@@ -205,6 +206,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
   const [editingBlockId, setEditingBlockId] = useState<string>();
   const [paragraphRestore, setParagraphRestore] = useState<ParagraphRestore | null>(null);
   const [paragraphRestoreError, setParagraphRestoreError] = useState("");
+  const [paragraphHistory, setParagraphHistory] = useState<{ url: string; displayNumber: string } | null>(null);
   const [annotationFocus, setAnnotationFocus] = useState<Comment | null>(null);
   const [expandedResolutions, setExpandedResolutions] = useState<Set<string>>(() => new Set());
   const [removedBlockId, setRemovedBlockId] = useState("");
@@ -1439,6 +1441,11 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
                               setSource({ id: b.id, lang });
                               setSourceMode("block");
                             }}
+                            onHistory={lang === "en" && b.type === "paragraph" ? () => {
+                              const manuscriptId = (row.removed && activeComparison ? activeComparison.manuscriptId : state?.manuscriptId) || "initial";
+                              const query = new URLSearchParams({ paragraph: row.sourceId, manuscript: manuscriptId });
+                              setParagraphHistory({ url: api("/api/versions?" + query), displayNumber: formatBlockNumber(displayNumber) || "" });
+                            } : undefined}
                             onAtom={(raw) =>
                               setAtom({ id: b.id, lang, raw, value: raw, type: b.type === "math" ? "math" : "paragraph" })
                             }
@@ -2054,6 +2061,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
           setMergeDialog(next?.[conflictIndex]?.id ?? next?.at(-1)?.id ?? null);
           if (!next?.length) setToast("合并冲突已全部处理");
         }} />}
+      {paragraphHistory && <ParagraphHistory key={paragraphHistory.url} {...paragraphHistory} onClose={() => setParagraphHistory(null)} />}
       {removedBlockId && state!.removedBlocks?.[removedBlockId] && (
         <Modal title="已移除的段落" wide onClose={() => setRemovedBlockId("")}>
           <p>源码修改移除了此段落，原译文与批注仍保留。</p>

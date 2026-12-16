@@ -13,6 +13,7 @@ import { annotationText } from "../lib/annotation-dom";
 import { commentOrigin } from "../lib/comments";
 import { renderEditorBlock } from "../lib/editor-render";
 import { mountPaperFigures } from "../lib/paper-figures";
+import { blockHistoryLabels } from "../lib/version-comparison";
 import type { Block, Comment, Lang, SourceRange } from "../lib/types";
 type Props = {
   block: Block;
@@ -220,7 +221,7 @@ export default function Editor(p: Props) {
             {group.comments.length}
           </button>
         ))}
-        {p.onHistory && <button type="button" title="查看段落历史" aria-haspopup="dialog" onClick={p.onHistory}>
+        {p.onHistory && <button type="button" title={`查看${blockHistoryLabels.get(p.block.type) || "区块"}历史`} aria-haspopup="dialog" onClick={p.onHistory}>
           <History size={13} strokeWidth={1.75} aria-hidden="true" />历史
         </button>}
       </div>

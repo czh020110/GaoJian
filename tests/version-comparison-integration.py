@@ -1,4 +1,5 @@
-"""Saved-text comparison and paragraph history APIs in an isolated gaojian-compare-qa container."""
+"""Saved-text comparison and block history APIs in an isolated gaojian-compare-qa container."""
+import base64
 import hashlib
 import http.cookiejar
 import io
@@ -53,6 +54,10 @@ def paragraph_history(block_id, manuscript_id):
     return request('/api/versions?' + urllib.parse.urlencode({'paragraph': block_id, 'manuscript': manuscript_id}))
 
 
+def block_history(block_id, manuscript_id):
+    return request('/api/versions?' + urllib.parse.urlencode({'block': block_id, 'manuscript': manuscript_id}))
+
+
 def digest():
     source = '''import {getDatabase} from './server/database.mjs';import {createHash} from 'node:crypto';
 const db=getDatabase();const tables=['documents','checkpoints','activity'];
@@ -71,6 +76,7 @@ for _ in range(80):
     time.sleep(.25)
 assert request('/api/versions?comparison=1&id=original')[0] == 401
 assert paragraph_history('unknown', 'initial')[0] == 401
+assert block_history('unknown', 'initial')[0] == 401
 assert request('/api/auth/login', {'username': 'admin', 'password': 'admin123'})[0] == 200
 main_before = read()
 workspace = str(uuid.uuid4())
@@ -83,10 +89,24 @@ The first detector measures a signal.
 
 A paragraph to remove later.
 \begin{equation}x=1\label{eq:sample}\end{equation}
+\begin{figure}
+\includegraphics[width=0.5\linewidth]{chart.png}
+\caption{Detector overview}
+\end{figure}
+\begin{table}
+\setlength{\tabcolsep}{4pt}
+\caption{Detector results}
+\begin{tabular}{lc}
+Model & Score \\
+Base & 12
+\end{tabular}
+\end{table}
 \end{document}'''
 archive = io.BytesIO()
+chart_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHMsAAAAASUVORK5CYII=')
 with zipfile.ZipFile(archive, 'w') as output:
     output.writestr('main.tex', source)
+    output.writestr('chart.png', chart_png)
 boundary = 'comparison-' + uuid.uuid4().hex
 raw = (f'--{boundary}\r\nContent-Disposition: form-data; name="revision"\r\n\r\n0\r\n'
        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="comparison.zip"\r\nContent-Type: application/zip\r\n\r\n').encode() + archive.getvalue() + f'\r\n--{boundary}--\r\n'.encode()
@@ -94,6 +114,8 @@ code, imported = request('/api/import', raw=raw, content_type='multipart/form-da
 assert code == 200, imported
 paragraph = next(block['id'] for block in imported['seed']['blocks'] if 'first detector' in block['en'])
 equation = next(block['id'] for block in imported['seed']['blocks'] if block['type'] == 'math')
+figure = next(block['id'] for block in imported['seed']['blocks'] if block['type'] == 'figure')
+table = next(block['id'] for block in imported['seed']['blocks'] if block['type'] == 'table')
 removed = next(block['id'] for block in imported['seed']['blocks'] if 'remove later' in block['en'])
 initial = read()['state']
 original = comparison('original')
@@ -189,6 +211,42 @@ assert history[1]['content']['en'] == current_en
 assert 'An unrelated edit.' not in json.dumps(history)
 assert read() == unchanged_since_save and digest() == stable
 checks.append('paragraph_history_skips_unrelated_saves_and_draft_tracks_both_languages_without_writes')
+
+action('edit', blockId=paragraph, lang='zh', base='未手动保存的草稿。', value='只修改中文译文。')
+original_figure = initial['blocks'][figure]['en']
+new_figure = original_figure.replace('width=0.5', 'width=0.75')
+action('edit', blockId=figure, lang='en', base=original_figure, value=new_figure)
+translated_figure = new_figure.replace('Detector overview', '探测器示意图')
+action('edit', blockId=figure, lang='zh', base='', value=translated_figure)
+figure_version = action('checkpoint', label='Figure LaTeX update')['state']['checkpoint']['id']
+original_table = initial['blocks'][table]['en']
+layout_table = original_table.replace('{4pt}', '{6pt}')
+action('edit', blockId=table, lang='en', base=original_table, value=layout_table)
+table_layout_version = action('checkpoint', label='Table layout only')['state']['checkpoint']['id']
+new_table = layout_table.replace('Base & 12', 'Base & 18')
+action('edit', blockId=table, lang='en', base=layout_table, value=new_table)
+translated_table = new_table.replace('Detector results', '探测器结果')
+action('edit', blockId=table, lang='zh', base='', value=translated_table)
+table_version = action('checkpoint', label='Bilingual table update')['state']['checkpoint']['id']
+action('edit', blockId=figure, lang='en', base=new_figure, value=new_figure.replace('\n', '\n\n'))
+action('checkpoint', label='Figure whitespace only')
+
+stable = digest()
+code, figures = block_history(figure, manuscript_id)
+assert code == 200 and [entry['version']['id'] for entry in figures] == [figure_version]
+assert figures[0]['block']['type'] == 'figure'
+assert figures[0]['baseline']['en'] == original_figure
+assert figures[0]['content']['en'] == new_figure and figures[0]['content']['zh'] == translated_figure
+assert request(figures[0]['context']['assetEndpoint'] + '&path=chart.png') == (200, chart_png)
+assert request(figures[0]['baselineAssets']['assetEndpoint'] + '&path=chart.png') == (200, chart_png)
+code, tables = block_history(table, manuscript_id)
+assert code == 200 and [entry['version']['id'] for entry in tables] == [table_version, table_layout_version]
+assert tables[0]['block']['type'] == 'table'
+assert tables[0]['baseline']['en'] == layout_table and tables[0]['content']['zh'] == translated_table
+assert tables[1]['baseline']['en'] == original_table and tables[1]['content']['en'] == layout_table
+assert block_history(paragraph, manuscript_id) == (200, history)
+assert digest() == stable
+checks.append('figure_and_table_history_includes_latex_and_skips_unrelated_saves')
 
 subprocess.run(['docker', 'restart', 'gaojian-compare-qa'], check=True, capture_output=True)
 for _ in range(80):

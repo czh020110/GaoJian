@@ -3,12 +3,16 @@ import { plainText, revisionChangeCount, visibleSource, type RenderContext } fro
 import type { Block, Content, DocState, VersionSummary } from "./types";
 
 export type VersionChoice = { number?: string; id: string; label: string; createdAt: string; actor?: string; summary?: VersionSummary };
-export type ParagraphRevision = {
+export const blockHistoryLabels = new Map<string, string>([["paragraph", "段落"], ["figure", "插图"], ["table", "表格"]]);
+
+export type BlockRevision = {
   version: Pick<VersionChoice, "id" | "number" | "label" | "createdAt">;
+  block: Pick<Block, "type" | "number">;
   comparedTo: string;
   baseline: Pick<Content, "en" | "zh" | "changeTracking">;
   content: Pick<Content, "en" | "zh" | "changeTracking" | "updatedAt">;
-  context: Pick<RenderContext, "cites" | "refs" | "baselineCitations" | "humanAttributionOnly">;
+  context: RenderContext;
+  baselineAssets?: Pick<RenderContext, "assetEndpoint" | "assetId">;
 };
 export type SavedComparison = {
   version: VersionChoice;
@@ -47,6 +51,13 @@ export function isComparisonChanged(row: Pick<ComparisonRow, "block" | "content"
     return row.content.en !== row.baseline.en || row.content.zh !== row.baseline.zh;
   return visibleSource(row.content.en) !== visibleSource(row.baseline.en)
     || visibleSource(row.content.zh) !== visibleSource(row.baseline.zh);
+}
+
+export function isBlockHistoryChanged(row: Pick<ComparisonRow, "block" | "content" | "baseline">) {
+  if (row.block.type === "paragraph") return isComparisonChanged(row);
+  // Figure and table history includes layout commands shown in the LaTeX diff.
+  const source = (value: string) => value.replace(/\s+/g, " ").trim();
+  return source(row.content.en) !== source(row.baseline.en) || source(row.content.zh) !== source(row.baseline.zh);
 }
 
 export function changedComparisonRows(rows: readonly ComparisonRow[]) {

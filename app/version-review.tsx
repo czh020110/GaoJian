@@ -52,8 +52,8 @@ function HistoryCell({ row, lang, ctx, comments, diff, active, onNote }: {
       if (comment) onNote(comment);
     }}>{active ? null : rowPlaceholder(row, lang)}</div>;
 }
-function SourceComparison({ title, before, after, diff }: { title: string; before: string; after: string; diff: boolean }) {
-  const [open, setOpen] = useState(false);
+export function SourceComparison({ title, before, after, diff, initiallyOpen = false }: { title: string; before: string; after: string; diff: boolean; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
   const parts = useMemo(() => open && diff ? diffLines(before, after) : null, [open, diff, before, after]);
   return <details className="history-source" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><Code2 size={13} strokeWidth={1.75}/>{title}{before !== after && <span>已修改</span>}</summary>

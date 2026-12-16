@@ -31,7 +31,7 @@ try{
  const before=Object.fromEntries(tables.map(table=>[table,db.prepare('SELECT * FROM '+table).all()]));db.close();
  const {getDatabase}=await import('../server/database.mjs');const upgraded=getDatabase();
  for(const table of tables)assert.deepEqual(upgraded.prepare('SELECT * FROM '+table).all(),before[table],table);
- assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,18);
+ assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,19);
  assert.equal(upgraded.prepare("SELECT annotation_view FROM agent_sessions WHERE id='owner-session'").get().annotation_view,3);
  assert.deepEqual({...upgraded.prepare('SELECT * FROM annotation_model_overrides').get()},{workspace_id:'main',comment_id:'legacy-note',target:'creator',event_at:'',model_provider:'Gemini',changed_by:'1',updated_at:'2026-11-12'});
  assert.equal(upgraded.prepare("SELECT name FROM sqlite_master WHERE name='annotation_model_overrides_previous'").get(),undefined);

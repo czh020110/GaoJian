@@ -375,6 +375,18 @@ export function getDatabase() {
       throw error;
     }
   }
+  if (db.prepare("PRAGMA user_version").get().user_version < 19) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (db.prepare("PRAGMA user_version").get().user_version < 19)
+        db.exec("ALTER TABLE workspace_invites ADD COLUMN token_payload TEXT; PRAGMA user_version=19;");
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      db.close();
+      throw error;
+    }
+  }
   fs.chmodSync(path.join(dataDir, "pimaf.sqlite"), 0o600);
   globalThis.__piMafDatabase = db;
   return db;

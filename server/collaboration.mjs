@@ -1,10 +1,12 @@
 import {randomBytes,randomUUID} from 'node:crypto';
 import {getDatabase} from './database.mjs';
 import {digest} from './auth.mjs';
+import {seal,unseal} from './agent-store.mjs';
 
 /** @returns {never} */
 function fail(status,message){throw Object.assign(new Error(message),{status});}
 const stamp=()=>new Date().toISOString();
+const isInviteToken=token=>typeof token==='string'&&/^gi_[A-Za-z0-9_-]{43}$/.test(token);
 const permissionColumns = {
  canComment: 'can_comment',
  canEdit: 'can_edit',
@@ -84,11 +86,35 @@ export function participants(userId,workspaceId) {
 }
 export function createInvite(userId,workspaceId,input) {
  requireWorkspace(userId,workspaceId,'owner');const db=getDatabase(),values=flags(input),id=randomUUID(),token='gi_'+randomBytes(32).toString('base64url');
- db.prepare(`INSERT INTO workspace_invites(id,token_hash,workspace_id,created_by,${columns},created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,digest(token),workspaceId,userId,...values,stamp());
- return {id,token,...asFlags(Object.fromEntries(permissionFields.map(([,column],index)=>[column,values[index]])))};
+ const createdAt=stamp();
+ db.prepare(`INSERT INTO workspace_invites(id,token_hash,workspace_id,created_by,${columns},created_at,token_payload) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+  .run(id,digest(token),workspaceId,userId,...values,createdAt,seal(token));
+ return {id,token,createdAt,...asFlags(Object.fromEntries(permissionFields.map(([,column],index)=>[column,values[index]])))};
+}
+export function inviteLinkToken(userId,workspaceId,id,originalToken) {
+ requireWorkspace(userId,workspaceId,'owner');
+ if(typeof id!=='string'||!id)fail(400,'请选择分享链接');
+ const db=getDatabase();
+ const row=db.prepare('SELECT token_hash,token_payload FROM workspace_invites WHERE workspace_id=? AND id=? AND revoked_at IS NULL').get(workspaceId,id);
+ if(!row)fail(404,'分享链接无效或已撤销');
+ if(originalToken!==undefined){
+  if(!isInviteToken(originalToken)||digest(originalToken)!==row.token_hash)fail(400,'原分享链接与这条邀请不匹配');
+  const result=db.prepare('UPDATE workspace_invites SET token_payload=? WHERE workspace_id=? AND id=? AND revoked_at IS NULL')
+   .run(seal(originalToken),workspaceId,id);
+  if(!result.changes)fail(404,'分享链接无效或已撤销');
+  return originalToken;
+ }
+ if(!row.token_payload)return null;
+ try {
+  const token=unseal(row.token_payload);
+  return isInviteToken(token)&&digest(token)===row.token_hash?token:null;
+ }catch{
+  // The original link can still be validated by hash if its encrypted copy is unavailable.
+  return null;
+ }
 }
 export function acceptInvite(userId,token) {
- if(typeof token!=='string'||!/^gi_[A-Za-z0-9_-]{43}$/.test(token))fail(400,'分享链接无效');
+ if(!isInviteToken(token))fail(400,'分享链接无效');
  const db=getDatabase();db.exec('BEGIN IMMEDIATE');
  try {
   const row=db.prepare('SELECT * FROM workspace_invites WHERE token_hash=? AND revoked_at IS NULL').get(digest(token));

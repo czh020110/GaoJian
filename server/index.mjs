@@ -11,7 +11,7 @@ import {sendSkillArchive} from './skill-package.mjs';
 import {handleMcpOAuth} from './mcp-oauth.mjs';
 import {mcpAuthChallenge,listOAuthConnections,revokeOAuthConnection} from './mcp-oauth-store.mjs';
 import {startMemoryWorker} from './memory-runtime.mjs';
-import {workspaceAccess,requireWorkspace,participants,createInvite,acceptInvite,listShares,updateMember,revokeInvite} from './collaboration.mjs';
+import {workspaceAccess,requireWorkspace,participants,createInvite,inviteLinkToken,acceptInvite,listShares,updateMember,revokeInvite} from './collaboration.mjs';
 process.umask(0o077);
 const port=Number(process.env.PORT||3000),dev=process.env.NODE_ENV!=='production';
 await initializeAccount();
@@ -180,6 +180,11 @@ const server=http.createServer(async(req,res)=>{
    return json(res,404,{error:'接口不存在'});
   }
   if(pathname==='/api/shares/accept'&&req.method==='POST'){const input=await body(req);return json(res,200,acceptInvite(session.userId,input.token));}
+  if(pathname==='/api/shares/link'&&req.method==='POST'){
+   const workspaceId=new URL(req.url,'http://localhost').searchParams.get('workspace')||'main';
+   const input=await body(req);
+   return json(res,200,{token:inviteLinkToken(session.userId,workspaceId,input?.id,input?.token)});
+  }
   if(pathname==='/api/shares'){
    const url=new URL(req.url,'http://localhost'),workspaceId=url.searchParams.get('workspace')||'main';
    if(req.method==='GET')return json(res,200,listShares(session.userId,workspaceId));

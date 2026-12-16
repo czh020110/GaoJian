@@ -57,7 +57,7 @@ test('migrates legacy recovery versions and expires their data without reusing v
   const { getDatabase, pruneExpiredManuscriptBackups } = await import('../server/database.mjs');
   const db = getDatabase();
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 18);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 19);
     const visibilityFields = 'can_view_earlier_annotations,can_use_agent,can_view_ai_contributions';
     for (const table of ['workspace_members', 'workspace_invites']) {
       const legacy = db.prepare('SELECT ' + visibilityFields + ',created_at FROM ' + table).get();

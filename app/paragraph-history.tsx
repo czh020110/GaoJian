@@ -1,16 +1,42 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { renderRevision } from "../lib/latex";
-import type { ParagraphRevision } from "../lib/version-comparison";
+import { mountPaperFigures } from "../lib/paper-figures";
+import { renderHistoricalBlock } from "../lib/review-render";
+import type { Lang } from "../lib/types";
+import type { BlockRevision } from "../lib/version-comparison";
 import Modal from "./modal";
+import { SourceComparison } from "./version-review";
 
-export default function ParagraphHistory({ url, displayNumber, onClose }: {
-  url: string; displayNumber: string; onClose: () => void;
+function HistoryCell({ entry, lang }: { entry: BlockRevision; lang: Lang }) {
+  const element = useRef<HTMLDivElement>(null);
+  const { block, content, baseline } = entry;
+  const label = lang === "en" ? "英文原文" : "中文对照";
+  useEffect(() => {
+    const root = element.current;
+    if (!root) return;
+    const { content, context, baselineAssets } = entry;
+    const selectedContext = !content[lang] && baselineAssets
+      ? { ...context, assetEndpoint: baselineAssets.assetEndpoint, assetId: baselineAssets.assetId }
+      : context;
+    renderHistoricalBlock(root, entry, lang, selectedContext, [], true);
+    return mountPaperFigures(root);
+  }, [entry, lang]);
+
+  return <div className={`history-cell ${lang}`}>
+    <h3>{label}</h3>
+    <div ref={element} className={`rich-content type-${block.type}`} lang={lang === "en" ? "en" : "zh-CN"} contentEditable={false} />
+    {block.type !== "paragraph" && baseline[lang] !== content[lang] &&
+      <SourceComparison title={label + " LaTeX"} before={baseline[lang]} after={content[lang]} diff initiallyOpen />}
+  </div>;
+}
+
+export default function BlockHistory({ url, displayNumber, label, onClose }: {
+  url: string; displayNumber: string; label: string; onClose: () => void;
 }) {
   const id = useId();
-  const [entries, setEntries] = useState<ParagraphRevision[] | null>(null);
+  const [entries, setEntries] = useState<BlockRevision[] | null>(null);
   const [expanded, setExpanded] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -19,8 +45,8 @@ export default function ParagraphHistory({ url, displayNumber, onClose }: {
     const controller = new AbortController();
     fetch(url, { signal: controller.signal })
       .then(async response => {
-        if (!response.ok) throw new Error("段落历史读取失败");
-        const history: ParagraphRevision[] = await response.json();
+        if (!response.ok) throw new Error("区块历史读取失败");
+        const history: BlockRevision[] = await response.json();
         if (controller.signal.aborted) return;
         setExpanded(history[0]?.version.id);
         setEntries(history);
@@ -29,14 +55,16 @@ export default function ParagraphHistory({ url, displayNumber, onClose }: {
     return () => controller.abort();
   }, [url, attempt]);
 
-  return <Modal title={displayNumber ? `段落历史 · ${displayNumber}` : "段落历史"} className="paragraph-history-modal" onClose={onClose}>
+  const title = `${label}历史`;
+  return <Modal title={displayNumber ? `${title} · ${displayNumber}` : title} className="paragraph-history-modal" onClose={onClose}>
     {failed ? <div className="paragraph-history-status" role="alert">
-      <span>段落历史读取失败</span>
+      <span>{title}读取失败</span>
       <button type="button" className="btn" onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>重试</button>
-    </div> : !entries ? <p role="status">正在读取段落历史…</p> : !entries.length ?
-      <p>暂无此段的手动保存改动。</p> :
+    </div> : !entries ? <p role="status">正在读取{title}…</p> : !entries.length ?
+      <p>暂无此{label}的手动保存改动。</p> :
       <ol className="paragraph-history-entries">
-        {entries.map(({ version, comparedTo, baseline, content, context }) => {
+        {entries.map(entry => {
+          const { version, comparedTo } = entry;
           const open = expanded === version.id;
           const panelId = `${id}-${version.id}`;
           return <li key={version.id}>
@@ -52,14 +80,8 @@ export default function ParagraphHistory({ url, displayNumber, onClose }: {
               {open && <>
                 <div className="paragraph-history-baseline">与 {comparedTo} 对照</div>
                 <div className="history-row paragraph-history-diff">
-                  {([['en', '英文原文'], ['zh', '中文对照']] as const).map(([lang, label]) => <div className={`history-cell ${lang}`} key={lang}>
-                    <h3>{label}</h3>
-                    <div className="rich-content type-paragraph" lang={lang === "en" ? "en" : "zh-CN"}
-                      dangerouslySetInnerHTML={{ __html: renderRevision(content[lang], baseline[lang], "paragraph", context, undefined, true, {
-                        base: baseline.changeTracking?.[lang], current: content.changeTracking?.[lang], updatedAt: content.updatedAt,
-                        humanAttributionOnly: context.humanAttributionOnly,
-                      }) }} />
-                  </div>)}
+                  <HistoryCell entry={entry} lang="en" />
+                  <HistoryCell entry={entry} lang="zh" />
                 </div>
               </>}
             </div>

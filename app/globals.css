@@ -833,6 +833,7 @@
 .paragraph-history-diff .history-cell{padding:10px 12px 15px;overflow-wrap:anywhere}
 .paragraph-history-diff h3{margin:0 0 6px;font:500 11px var(--sans);color:var(--subtle)}
 .paragraph-history-diff .rich-content{cursor:text;font-size:inherit}
+.paragraph-history-diff .history-source{margin-top:12px}
 .paragraph-history-status{display:flex;align-items:center;gap:10px;color:var(--remove-text)}
 @media(max-width:600px){
   .modal.paragraph-history-modal{padding:14px}

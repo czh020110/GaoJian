@@ -59,7 +59,7 @@ import SourceDialog from "./source-dialog";
 import { locateSourceConflicts, SourceConflictDialog, SourceMergeDialog } from "./source-merge";
 import "./source-merge.css";
 import ProjectFiles from "./project-files";
-import ParagraphHistory from "./paragraph-history";
+import BlockHistory from "./paragraph-history";
 import VersionReview from "./version-review";
 import VersionComparisonPicker from "./version-comparison-picker";
 import ShareWorkspace from "./share-workspace";
@@ -67,7 +67,7 @@ import ChangeTooltip from "./change-tooltip";
 import SectionNavigation, { SectionStatusDots, SectionStatusLegend } from "./section-navigation";
 import { sectionOutline, navigationStatuses } from "../lib/section-navigation";
 import { CommentIdentity, VersionAuthorStack, type Participant } from "./identity";
-import { comparisonRows, comparisonChapters, changedComparisonRows, comparisonChangeCount, isCurrentReadingRow, type SavedComparison, type VersionChoice } from "../lib/version-comparison";
+import { blockHistoryLabels, comparisonRows, comparisonChapters, changedComparisonRows, comparisonChangeCount, isCurrentReadingRow, type SavedComparison, type VersionChoice } from "../lib/version-comparison";
 import CommentResolution, { ResolutionResult } from "./comment-resolution";
 import { AnnotationReplies } from "./annotation-replies";
 import { useAnnotationReads } from "./use-annotation-reads";
@@ -211,7 +211,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
   const [editingBlockId, setEditingBlockId] = useState<string>();
   const [paragraphRestore, setParagraphRestore] = useState<ParagraphRestore | null>(null);
   const [paragraphRestoreError, setParagraphRestoreError] = useState("");
-  const [paragraphHistory, setParagraphHistory] = useState<{ url: string; displayNumber: string } | null>(null);
+  const [blockHistory, setBlockHistory] = useState<{ url: string; displayNumber: string; label: string } | null>(null);
   const [annotationFocus, setAnnotationFocus] = useState<Comment | null>(null);
   const [expandedResolutions, setExpandedResolutions] = useState<Set<string>>(() => new Set());
   const [removedBlockId, setRemovedBlockId] = useState("");
@@ -398,7 +398,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
     versionCacheRef.current.clear();
     setVersions([]);
     setAnnotationFocus(null);
-    setParagraphHistory(null);
+    setBlockHistory(null);
   }, [visibilityKey]);
   useEffect(() => () => previewAbortRef.current?.abort(), []);
   useEffect(() => {
@@ -1397,6 +1397,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
                     const { block: b, content } = row;
                     const conflicts = row.removed ? undefined : sourceConflicts?.byBlock.get(b.id);
                     const displayNumber = row.removed ? undefined : displayNumbers.get(b.id);
+                    const historyLabel = blockHistoryLabels.get(b.type);
                     const rowContext = row.removed ? comparisonContext : ctx;
                     const rowSync = row.removed || !state ? content.sync : contentSync(content, state.baseline[b.id] || content);
                     const needsAlignment = !row.removed && Boolean(content.zh.trim()) && rowSync !== "aligned";
@@ -1451,10 +1452,10 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
                               setSource({ id: b.id, lang });
                               setSourceMode("block");
                             }}
-                            onHistory={lang === "en" && b.type === "paragraph" ? () => {
+                            onHistory={lang === "en" && historyLabel ? () => {
                               const manuscriptId = (row.removed && activeComparison ? activeComparison.manuscriptId : state?.manuscriptId) || "initial";
-                              const query = new URLSearchParams({ paragraph: row.sourceId, manuscript: manuscriptId });
-                              setParagraphHistory({ url: api("/api/versions?" + query), displayNumber: formatBlockNumber(displayNumber) || "" });
+                              const query = new URLSearchParams({ block: row.sourceId, manuscript: manuscriptId });
+                              setBlockHistory({ url: api("/api/versions?" + query), displayNumber: formatBlockNumber(displayNumber) || "", label: historyLabel });
                             } : undefined}
                             onAtom={(raw) =>
                               setAtom({ id: b.id, lang, raw, value: raw, type: b.type === "math" ? "math" : "paragraph" })
@@ -2071,7 +2072,7 @@ export default function Studio({ workspace, workspaces, user, onWorkspaceChange,
           setMergeDialog(next?.[conflictIndex]?.id ?? next?.at(-1)?.id ?? null);
           if (!next?.length) setToast("合并冲突已全部处理");
         }} />}
-      {paragraphHistory && <ParagraphHistory key={paragraphHistory.url} {...paragraphHistory} onClose={() => setParagraphHistory(null)} />}
+      {blockHistory && <BlockHistory key={blockHistory.url} {...blockHistory} onClose={() => setBlockHistory(null)} />}
       {removedBlockId && state!.removedBlocks?.[removedBlockId] && (
         <Modal title="已移除的段落" wide onClose={() => setRemovedBlockId("")}>
           <p>源码修改移除了此段落，原译文与批注仍保留。</p>

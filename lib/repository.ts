@@ -12,14 +12,14 @@ import { applyProjectFileAction, ProjectFileError } from "./project-files";
 import { database } from "./sqlite";
 import { getDatabase, legacySeedPath } from "../server/database.mjs";
 import { workspaceAccess, requireWorkspace, requireAction } from "../server/collaboration.mjs";
-import { DEFAULT_WORKSPACE, type Workspace, type WorkspaceAccess } from "./workspaces";
+import { DEFAULT_WORKSPACE, workspacePath, type Workspace, type WorkspaceAccess } from "./workspaces";
 import { canViewVersionAnnotations, humanContent, isAiActor, visibleActor, visibleAnnotations, visibleState } from "./workspace-visibility";
 import { currentCitations, currentReferences, enrichManuscript, manuscriptSource, metadata, SOURCE_INDEX_VERSION, type Manuscript } from "./manuscript";
 import { isAiProvider } from "./ai-provider";
 import { trackChanges, trackSourceDraft } from "./change-tracking";
 import { attributeAppliedDraft } from "./draft-tracking";
 import { computeVersionSummary } from "./review-state";
-import { isComparisonChanged, type ParagraphRevision } from "./version-comparison";
+import { blockHistoryLabels, isBlockHistoryChanged, type BlockRevision } from "./version-comparison";
 import type { Action, ActorIdentity, AnnotationModelTarget, Comment, Content, DocState, Envelope } from "./types";
 
 const DB = () => database();
@@ -892,26 +892,32 @@ export async function listVersions(workspaceId = DEFAULT_WORKSPACE, access?: Wor
   }];
 }
 
-function paragraphSnapshotBlocks(path: "$.blocks" | "$.baseline", each: "jsonb_each" | "json_each") {
+function historySnapshotBlocks(path: "$.blocks" | "$.baseline", each: "jsonb_each" | "json_each") {
   return `(SELECT json_group_object(key, CASE WHEN key=?3 THEN json(value) ELSE json_object(
       'en', value ->> '$.en', 'zh', value ->> '$.zh', 'sync', value ->> '$.sync', 'alignment', value -> '$.alignment'
     ) END) FROM ${each}(data,'${path}'))`;
 }
 
-export async function listParagraphHistory(workspaceId: string, manuscriptId: string, blockId: string, access: WorkspaceAccess, signal?: AbortSignal): Promise<ParagraphRevision[]> {
+export async function listBlockHistory(workspaceId: string, manuscriptId: string, blockId: string, access: WorkspaceAccess, signal?: AbortSignal): Promise<BlockRevision[]> {
   const workspace = getWorkspace(workspaceId);
   const original = getSeed({ workspaceId, manuscriptId } as DocState);
-  const findParagraph = (paper: Manuscript) => paper.blocks.find(block => block.id === blockId && block.type === "paragraph");
-  const importedBlock = findParagraph(original);
+  const findBlock = (paper: Manuscript) => paper.blocks.find(block => block.id === blockId && blockHistoryLabels.has(block.type));
+  const figureAssets = (paper: Manuscript, versionId?: string) => ({
+    assetId: paper.assetId,
+    assetEndpoint: versionId ? workspacePath("/api/files?figure=1&version=" + encodeURIComponent(versionId), workspaceId) : undefined,
+  });
+  const importedBlock = findBlock(original);
+  const originalVersionId: string | undefined = workspace.originalManuscriptId === manuscriptId ? "original" : undefined;
   const empty: Content = { en: "", zh: "", sync: "en-updated" };
   let previous = {
+    versionId: originalVersionId,
     paper: original,
     state: undefined as Pick<DocState, "blocks"> | undefined,
     block: importedBlock,
     content: importedBlock ? { ...empty, en: importedBlock.en, zh: importedBlock.zh || "" } : empty,
-    label: workspace.originalManuscriptId === manuscriptId ? "V000 · 原始导入" : "原始导入",
+    label: originalVersionId ? "V000 · 原始导入" : "原始导入",
   };
-  const history: ParagraphRevision[] = [];
+  const history: BlockRevision[] = [];
   const db = getDatabase();
   const versions = db.prepare(`SELECT id,label,created_at AS createdAt FROM checkpoints
     WHERE workspace_id=? AND automatic_backup=0 ORDER BY julianday(created_at),rowid`).all(workspaceId) as {
@@ -926,8 +932,8 @@ export async function listParagraphHistory(workspaceId: string, manuscriptId: st
       SELECT jsonb(payload) AS data FROM checkpoints WHERE workspace_id=?1 AND id=?2
     )
     SELECT data ->> '$.workspaceId' AS workspaceId, data -> '$.sourceManuscript' AS paper,
-      ${paragraphSnapshotBlocks("$.blocks", each)} AS blocks,
-      ${paragraphSnapshotBlocks("$.baseline", each)} AS baseline,
+      ${historySnapshotBlocks("$.blocks", each)} AS blocks,
+      ${historySnapshotBlocks("$.baseline", each)} AS baseline,
       data -> ?5 AS deletionTracking
     FROM snapshot WHERE COALESCE(data ->> '$.manuscriptId','initial')=?4`);
   const deletionPath = `$.removedBlocks.${JSON.stringify(blockId)}.deletionTracking`;
@@ -946,27 +952,31 @@ export async function listParagraphHistory(workspaceId: string, manuscriptId: st
     };
     const paper = getSeed(state);
     recoverParagraphPartitions(paper, state);
-    const block = findParagraph(paper);
+    const block = findBlock(paper);
     const recorded = block ? state.blocks[blockId] || { ...empty, en: block.en, zh: block.zh || "" }
       : { ...empty, changeTracking: row.deletionTracking ? JSON.parse(row.deletionTracking) : undefined };
     const content = access.canViewAiContributions ? recorded : humanContent(recorded);
     const comparedBlock = block || previous.block;
     const number = versionNumber(workspaceId, id) ?? undefined;
-    if (comparedBlock && isComparisonChanged({ block: comparedBlock, content, baseline: previous.content })) {
+    if (comparedBlock && isBlockHistoryChanged({ block: comparedBlock, content, baseline: previous.content })) {
       const { en, zh, changeTracking } = previous.content;
+      const { type, number: blockNumber } = comparedBlock;
       history.push({
         version: { id, label, number, createdAt }, comparedTo: previous.label,
+        block: { type, number: blockNumber },
         baseline: { en, zh, changeTracking },
         content: { en: content.en, zh: content.zh, changeTracking: content.changeTracking, updatedAt: content.updatedAt },
         context: {
           cites: currentCitations(paper, state), refs: currentReferences(paper, state),
           baselineCitations: { cites: currentCitations(previous.paper, previous.state) },
           humanAttributionOnly: access.canViewAiContributions ? undefined : true,
+          ...(type === "figure" ? figureAssets(paper, id) : {}),
         },
+        baselineAssets: type === "figure" ? figureAssets(previous.paper, previous.versionId) : undefined,
       });
     }
     // Even a skipped save is the baseline for the next manual version.
-    previous = { paper, state: { blocks: state.blocks }, block, content, label: number || label };
+    previous = { versionId: id, paper, state: { blocks: state.blocks }, block, content, label: number || label };
   }
   return history.reverse();
 }

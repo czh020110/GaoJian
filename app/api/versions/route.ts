@@ -1,5 +1,5 @@
 import {workspaceFromRequest} from '../../../lib/workspaces';
-import {listVersions,listVersionSummaries,listParagraphHistory,readVersion,listActivity,getSeed,renameVersion,AppError} from '../../../lib/repository';
+import {listVersions,listVersionSummaries,listBlockHistory,readVersion,listActivity,getSeed,renameVersion,AppError} from '../../../lib/repository';
 import {json,errorResponse,checkOrigin,workspaceRequest} from '../../../lib/http';
 import {sessionFromRequest} from '../../../server/auth.mjs';
 import {savedComparison,type VersionChoice} from '../../../lib/version-comparison';
@@ -7,11 +7,11 @@ export async function GET(req:Request) {
   try {
     const url = new URL(req.url);
     const {workspaceId,access} = workspaceRequest(req);
-    if (url.searchParams.has('paragraph')) {
-      const blockId = url.searchParams.get('paragraph');
+    if (url.searchParams.has('block') || url.searchParams.has('paragraph')) {
+      const blockId = url.searchParams.get('block') ?? url.searchParams.get('paragraph');
       const manuscriptId = url.searchParams.get('manuscript');
-      if (!blockId || !manuscriptId) throw new AppError(400, '请选择段落');
-      const history = await listParagraphHistory(workspaceId, manuscriptId, blockId, access, req.signal);
+      if (!blockId || !manuscriptId) throw new AppError(400, '请选择区块');
+      const history = await listBlockHistory(workspaceId, manuscriptId, blockId, access, req.signal);
       if (workspaceRequest(req).access.canViewAiContributions !== access.canViewAiContributions)
         throw new AppError(409, '工作区可见权限已更新，请重试');
       return json(history);

@@ -9,7 +9,7 @@ import type { BlockRevision } from "../lib/version-comparison";
 import Modal from "./modal";
 import { SourceComparison } from "./version-review";
 
-function HistoryCell({ entry, lang }: { entry: BlockRevision; lang: Lang }) {
+function HistoryCell({ entry, lang, showDiff }: { entry: BlockRevision; lang: Lang; showDiff: boolean }) {
   const element = useRef<HTMLDivElement>(null);
   const { block, content, baseline } = entry;
   const label = lang === "en" ? "英文原文" : "中文对照";
@@ -17,18 +17,18 @@ function HistoryCell({ entry, lang }: { entry: BlockRevision; lang: Lang }) {
     const root = element.current;
     if (!root) return;
     const { content, context, baselineAssets } = entry;
-    const selectedContext = !content[lang] && baselineAssets
+    const selectedContext = showDiff && !content[lang] && baselineAssets
       ? { ...context, assetEndpoint: baselineAssets.assetEndpoint, assetId: baselineAssets.assetId }
       : context;
-    renderHistoricalBlock(root, entry, lang, selectedContext, [], true);
+    renderHistoricalBlock(root, entry, lang, selectedContext, [], showDiff);
     return mountPaperFigures(root);
-  }, [entry, lang]);
+  }, [entry, lang, showDiff]);
 
   return <div className={`history-cell ${lang}`}>
     <h3>{label}</h3>
     <div ref={element} className={`rich-content type-${block.type}`} lang={lang === "en" ? "en" : "zh-CN"} contentEditable={false} />
-    {block.type !== "paragraph" && baseline[lang] !== content[lang] &&
-      <SourceComparison title={label + " LaTeX"} before={baseline[lang]} after={content[lang]} diff initiallyOpen />}
+    {block.type !== "paragraph" && baseline[lang] !== content[lang] && (showDiff || content[lang]) &&
+      <SourceComparison title={label + " LaTeX"} before={showDiff ? baseline[lang] : content[lang]} after={content[lang]} diff={showDiff} initiallyOpen />}
   </div>;
 }
 
@@ -38,6 +38,7 @@ export default function BlockHistory({ url, displayNumber, label, onClose }: {
   const id = useId();
   const [entries, setEntries] = useState<BlockRevision[] | null>(null);
   const [expanded, setExpanded] = useState<string>();
+  const [showDiff, setShowDiff] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -56,7 +57,11 @@ export default function BlockHistory({ url, displayNumber, label, onClose }: {
   }, [url, attempt]);
 
   const title = `${label}历史`;
-  return <Modal title={displayNumber ? `${title} · ${displayNumber}` : title} className="paragraph-history-modal" onClose={onClose}>
+  return <Modal title={displayNumber ? `${title} · ${displayNumber}` : title} className="paragraph-history-modal" onClose={onClose}
+    headerActions={<button type="button" className={"diff-toggle" + (showDiff ? " on" : "")} aria-pressed={showDiff}
+      onClick={() => setShowDiff(value => !value)}>
+      <span className="toggle-dot" aria-hidden="true" />显示修改
+    </button>}>
     {failed ? <div className="paragraph-history-status" role="alert">
       <span>{title}读取失败</span>
       <button type="button" className="btn" onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>重试</button>
@@ -78,10 +83,10 @@ export default function BlockHistory({ url, displayNumber, label, onClose }: {
             </button>
             <div id={panelId} hidden={!open}>
               {open && <>
-                <div className="paragraph-history-baseline">与 {comparedTo} 对照</div>
+                {showDiff && <div className="paragraph-history-baseline">与 {comparedTo} 对照</div>}
                 <div className="history-row paragraph-history-diff">
-                  <HistoryCell entry={entry} lang="en" />
-                  <HistoryCell entry={entry} lang="zh" />
+                  <HistoryCell entry={entry} lang="en" showDiff={showDiff} />
+                  <HistoryCell entry={entry} lang="zh" showDiff={showDiff} />
                 </div>
               </>}
             </div>
